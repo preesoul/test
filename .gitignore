@@ -1,0 +1,3 @@
+# Local only: the test server.
+/tools/
+node_modules/
