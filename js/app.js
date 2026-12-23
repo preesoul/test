@@ -1,15 +1,16 @@
 // The page: sessions, the chat log, the dialogs.
 
-import { buildSystem, directorNote, sheetText, loreNow } from "./prompt.js?v=d447db9b07";
-import { makeClient, listModels, runTurn, askOnce, explain, DEFAULT_MODEL } from "./api.js?v=d447db9b07";
-import * as voice from "./voice.js?v=d447db9b07";
-import { castVoices } from "./cast.js?v=d447db9b07";
-import * as gemini from "./gemini.js?v=d447db9b07";
-import * as picture from "./picture.js?v=d447db9b07";
-import * as imagegen from "./imagegen.js?v=d447db9b07";
-import * as sync from "./sync.js?v=d447db9b07";
-import * as charx from "./charx.js?v=d447db9b07";
-import { dress, bare, plainReply, pictureList, panelsOf, withoutPanels, isForPanel } from "./cardview.js?v=d447db9b07";
+import { buildSystem, directorNote, sheetText, loreNow } from "./prompt.js?v=6a07982f31";
+import { makeClient, listModels, runTurn, askOnce, explain, DEFAULT_MODEL } from "./api.js?v=6a07982f31";
+import * as voice from "./voice.js?v=6a07982f31";
+import { castVoices } from "./cast.js?v=6a07982f31";
+import * as gemini from "./gemini.js?v=6a07982f31";
+import * as picture from "./picture.js?v=6a07982f31";
+import * as imagegen from "./imagegen.js?v=6a07982f31";
+import * as sync from "./sync.js?v=6a07982f31";
+import * as charx from "./charx.js?v=6a07982f31";
+import * as cardsync from "./cardsync.js?v=6a07982f31";
+import { dress, bare, plainReply, pictureList, panelsOf, withoutPanels, isForPanel } from "./cardview.js?v=6a07982f31";
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = "barp.settings";
@@ -125,7 +126,8 @@ function format(text, s = null, frags = []) {
 
 // --- chats from a character card ------------------------------------------------
 // A chat started from a .charx names its card: s.card = {id, name, user, list, scan, greeted, panels, form}. The card
-// itself, with its pictures, is kept apart (js/charx.js) and is on the devices where the file was opened; `list`, the
+// itself, with its pictures, is kept apart (js/charx.js), on the devices where the file was opened or which got it
+// from another of the user's devices (js/cardsync.js); `list`, the
 // names of its pictures, is with the chat, as the model is told them wherever the chat goes on. `panels` are the blocks
 // the card would draw on RisuAI's screen: they are taken out of replies here. `form` is the shape of the chat's own setup.
 
@@ -463,7 +465,16 @@ function renderChat() {
   if (s.card && lacking.has(s.card.id)) {
     const el = document.createElement("div");
     el.className = "msg note";
-    el.innerHTML = `이 기기에는 '${escapeHtml(s.card.name)}' 카드의 그림이 없습니다. 같은 charx 파일을 한 번 불러오면 나옵니다. <button type="button" class="link" data-card-find>charx 불러오기</button>`;
+    const name = `'${escapeHtml(s.card.name)}' 카드의 그림`;
+    const find = `<button type="button" class="link" data-card-find>charx 불러오기</button>`;
+    el.innerHTML =
+      cards_.taking === s.card.id
+        ? `${name}을 다른 기기에서 받는 중입니다. 다 받으면 나옵니다.`
+        : !syncOn()
+          ? `이 기기에는 ${name}이 없습니다. 같은 charx 파일을 한 번 불러오면 나옵니다. ${find}`
+          : syncList("nocard").includes(s.card.id)
+            ? `${name}을 이 기기에서 지웠습니다. <button type="button" class="link" data-card-take>다시 받기</button> ${find}`
+            : `이 기기에는 아직 ${name}이 없습니다. 카드가 있는 기기에서 이 페이지를 열어 두면 넘어오고, 같은 charx 파일을 불러와도 나옵니다. ${find}`;
     log.append(el);
   }
   const drawable = !!imagegen.imageKey(state.settings);
@@ -993,6 +1004,7 @@ async function openCardFile(file, note) {
   try {
     const { card, had } = await charx.takeCard(file, (text) => (note.textContent = text));
     lacking.delete(card.id);
+    syncListSet("nocard", card.id, false);
     note.textContent = `${had ? "이미 있는 카드입니다" : "카드를 불러왔습니다"}: ${card.name}, 그림 ${card.pictures.length}장.`;
     return card;
   } catch (err) {
@@ -1261,7 +1273,9 @@ $("new-card-drop").onclick = async () => {
   const { card } = newCard;
   if (!card || newCard.busy) return;
   const uses = state.sessions.filter((s) => s.card?.id === card.id).length;
-  if (!confirm(`'${card.name}' 카드와 그림 ${card.pictures.length}장을 이 브라우저에서 지울까요?${uses ? ` 이 카드로 시작한 대화 ${uses}개는 남지만 그림이 나오지 않습니다.` : ""} 원본 charx 파일은 그대로이고, 다시 불러올 수 있습니다.`)) return;
+  if (!confirm(`'${card.name}' 카드와 그림 ${card.pictures.length}장을 이 브라우저에서 지울까요?${uses ? ` 이 카드로 시작한 대화 ${uses}개는 남지만 그림이 나오지 않습니다.` : ""}${syncOn() ? " 다른 기기와 저장소에 있는 것은 그대로입니다." : ""} 원본 charx 파일은 그대로이고, 다시 불러올 수 있습니다.`)) return;
+  // Marked first, so that the card is not brought back from the repository.
+  syncListSet("nocard", card.id, true);
   await charx.dropCard(card.id);
   lacking.add(card.id);
   pickCard(null);
@@ -1706,6 +1720,7 @@ const syncList = (kind) => {
     return [];
   }
 };
+// "nocard" holds the cards deleted on this device alone, which are not to be brought back to it.
 const syncListSet = (kind, id, on) => localStorage.setItem(`${SYNC_STATE}.${kind}`, JSON.stringify([...syncList(kind).filter((x) => x !== id), ...(on ? [id] : [])]));
 /** A chat brought back from a file is wanted, even where it was deleted before. */
 function syncRevive(id) {
@@ -1714,11 +1729,14 @@ function syncRevive(id) {
   syncListSet("back", id, true);
 }
 
-const sync_ = { running: null, again: false, timer: 0, last: 0, key: null, keyOf: "", verified: "", conflicts: 0 };
+// `note` is the version of key.bin last seen, `opened` the one this passphrase opened; `cards` whether any card is there.
+const sync_ = { running: null, again: false, timer: 0, last: 0, key: null, keyOf: "", verified: "", conflicts: 0, said: "", note: "", opened: "", cards: false };
 const clock = () => new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" });
 function syncSay(text) {
-  $("data-status").textContent = text;
-  if ($("dlg-settings").open) $("set-sync-note").textContent = text;
+  sync_.said = text;
+  const line = [text, cards_.line].filter(Boolean).join(" · ");
+  $("data-status").textContent = line;
+  if ($("dlg-settings").open) $("set-sync-note").textContent = line;
 }
 
 /** A sync in a moment: called on every change, so a burst of them makes one. */
@@ -1749,7 +1767,10 @@ function syncNow() {
       sync_.last = Date.now();
       sync_.conflicts = 0;
       const did = [c.got && `받음 ${c.got}`, c.sent && `올림 ${c.sent}`, c.removed && `지움 ${c.removed}`, c.copies && `겹쳐서 사본으로 남김 ${c.copies}`, c.pics && `사진 ${c.pics}`, c.bad && `읽지 못한 파일 ${c.bad}`].filter(Boolean).join(", ");
+      if (!cards_.running) cards_.line = "";
       syncSay(`기기 사이 맞춤 ${clock()}${did ? ` · ${did}` : ""}`);
+      // The cards go on by themselves once the chats are in step.
+      syncCards();
       return c;
     })
     .catch((err) => {
@@ -1794,7 +1815,9 @@ async function syncOnce() {
   const root = await hub.list("");
   // The passphrase is tried on a note sealed with it, before anything is taken or sent.
   if (root.has("key.bin")) {
-    if (sync_.verified !== tag) {
+    sync_.note = root.get("key.bin").sha;
+    // Also where the passphrase was set anew on another device while this page stood open.
+    if (sync_.verified !== tag || sync_.opened !== sync_.note) {
       const note = await hub.read("key.bin");
       try {
         await sync.unseal(key, note);
@@ -1807,11 +1830,13 @@ async function syncOnce() {
         if ($("dlg-settings").open) $("set-sync-pass").value = fit;
         return syncOnce();
       }
+      sync_.opened = sync_.note;
     }
   } else {
-    await hub.write("key.bin", await sync.seal(key, { app: MOVE_APP, made: Date.now() }));
+    sync_.note = sync_.opened = await hub.write("key.bin", await sync.seal(key, { app: MOVE_APP, made: Date.now() }));
   }
   sync_.verified = tag;
+  sync_.cards = !!root.get("cards")?.dir;
   const files = root.get("chats")?.dir ? await hub.list("chats") : new Map();
   const dead = root.get("gone")?.dir ? await hub.list("gone") : new Map();
   const st = syncState();
@@ -2006,6 +2031,153 @@ async function syncOnce() {
 }
 const enc1 = (text) => new TextEncoder().encode(text);
 
+// --- the cards of those chats ------------------------------------------------------
+// The cards that chats were started from, with their pictures, go the same way, after the chats and apart from
+// them: they are large, so a chat never waits for them, and one that breaks off is gone on with at the next sync.
+
+const CARDS_STATE = "test.sync.cards";
+// `taking` is the card being brought here; `failed` those not to be tried again while this page is open; `run` ends a run when it moves on;
+// `looks` counts the times the current chat's card was looked for again by itself.
+const cards_ = { running: null, again: false, line: "", taking: "", failed: new Set(), run: 0, timer: 0, looks: 0 };
+/** What this browser knows of the cards there: those seen whole under the passphrase in force, and any it has a part of. */
+function cardsState() {
+  let st = {};
+  try {
+    st = JSON.parse(localStorage.getItem(CARDS_STATE) || "{}") || {};
+  } catch {
+    // Unreadable: begun again.
+  }
+  const whole = Array.isArray(st.whole) ? st.whole.filter(charx.isCardId) : [];
+  const begun = st.begun && typeof st.begun === "object" ? st.begun : {};
+  return { whole, begun: Object.fromEntries(Object.entries(begun).filter(([id, base]) => charx.isCardId(id) && isText(base))), of: isText(st.of) ? st.of : "" };
+}
+const keepCardsState = (st) => localStorage.setItem(CARDS_STATE, JSON.stringify(st));
+
+function syncCards() {
+  if (!syncOn()) return;
+  if (cards_.running) return void (cards_.again = true);
+  cards_.again = false;
+  clearTimeout(cards_.timer);
+  const work = () => cardsOnce(++cards_.run);
+  // One tab at a time, where the browser can tell.
+  const running = navigator.locks?.request ? navigator.locks.request("test-cards", { ifAvailable: true }, (lock) => (lock ? work() : null)) : work();
+  cards_.running = Promise.resolve(running)
+    .catch((err) => {
+      cards_.again = false;
+      cards_.line = err?.stopped ? "" : `카드 그림은 다음에 이어서 맞춥니다 (${err?.message || String(err)})`;
+      if (err?.kind === "net" || err?.kind === "conflict") cards_.timer = setTimeout(syncNow, 60000);
+    })
+    .finally(() => {
+      cards_.running = null;
+      const { taking } = cards_;
+      cards_.taking = "";
+      if (sync_.said) syncSay(sync_.said);
+      if (taking && !charx.cardNow(taking)) redrawFor(taking);
+      if (cards_.again) syncCards();
+    });
+}
+/** Draws the open chat again, if it is of this card, without moving the user from where they are reading. */
+function redrawFor(id) {
+  if (state.current?.card?.id !== id || state.busy) return;
+  const at = atEnd ? null : $("log").scrollTop;
+  renderChat();
+  if (at !== null) {
+    atEnd = false;
+    $("log").scrollTop = wasAt = at;
+  }
+}
+/** Ends the transfer of cards, for what must have the repository to itself. */
+async function stopCards() {
+  cards_.run++;
+  clearTimeout(cards_.timer);
+  await cards_.running;
+}
+
+async function cardsOnce(run) {
+  // The current chat's card first, then those of the chats talked in last.
+  const wanted = [...new Set([state.current, ...state.sessions].map((s) => s?.card?.id).filter(charx.isCardId))];
+  const st = cardsState();
+  // A part of a card that no chat asks for any more is not kept.
+  for (const id of Object.keys(st.begun)) {
+    if (wanted.includes(id)) continue;
+    await charx.dropRows(id);
+    delete st.begun[id];
+    keepCardsState(st);
+  }
+  if (!wanted.length || !/^[0-9a-f]{12}/.test(sync_.note)) return;
+  const repo = sync.repoIn(state.settings.freeSyncRepo);
+  const { note, key, keyOf } = sync_;
+  const hub = sync.remote({ base: state.settings.freeSyncBase, repo, token: state.settings.freeSyncToken });
+  const epoch = note.slice(0, 12);
+  if (st.of !== `${repo}\n${epoch}`) Object.assign(st, { of: `${repo}\n${epoch}`, whole: [] });
+  const go = async () => {
+    // A chat to be sent or taken goes first.
+    while (sync_.running && run === cards_.run) await sync_.running;
+    // Nor does it cross a card file that is being opened here.
+    while (newCard.busy && run === cards_.run) await new Promise((resolve) => setTimeout(resolve, 300));
+    if (run !== cards_.run || !syncOn() || sync_.keyOf !== keyOf || sync_.note !== note || `${sync.repoIn(state.settings.freeSyncRepo)}\n${state.settings.freeSyncPass}` !== keyOf) throw Object.assign(new Error("멈춤"), { stopped: true });
+  };
+  let did = "";
+  for (const id of wanted) {
+    if (cards_.failed.has(id)) continue;
+    const here = !!(await charx.getCard(id).catch(() => null));
+    if (here ? sync_.cards && st.whole.includes(id) : !sync_.cards || syncList("nocard").includes(id)) continue;
+    await go();
+    const step = (word) => (i, all) => {
+      cards_.line = `카드 그림 ${word} ${Math.floor((i / all) * 100)}%`;
+      syncSay(sync_.said);
+      if (word === "받는 중" && cards_.taking !== id) {
+        cards_.taking = id;
+        redrawFor(id);
+      }
+    };
+    try {
+      if (here) {
+        if (await cardsync.sendCard({ hub, key, epoch, id, go, step: step("올리는 중") })) did = "카드 그림 올림";
+        sync_.cards = true;
+      } else {
+        const begin = (base) => {
+          st.begun[id] = base;
+          keepCardsState(st);
+        };
+        const stay = async () => {
+          await go();
+          if (syncList("nocard").includes(id)) throw new sync.SyncError("이 기기에서 지운 카드입니다.", "gone");
+        };
+        if (!(await cardsync.takeCard({ hub, key, epoch, id, go: stay, step: step("받는 중"), begun: st.begun[id], begin }))) continue;
+        delete st.begun[id];
+        lacking.delete(id);
+        cards_.taking = "";
+        did = "카드 그림 받음";
+        if (state.current?.card?.id === id) {
+          bringUp(state.current);
+          redrawFor(id);
+        }
+      }
+      st.whole = [...st.whole.filter((x) => x !== id), id];
+      keepCardsState(st);
+    } catch (err) {
+      const full = err?.name === "QuotaExceededError";
+      // Of no use to try again just now; the other cards still go on.
+      if (!full && err?.kind !== "bad" && err?.kind !== "gone") throw err;
+      cards_.taking = "";
+      if (!here) {
+        await charx.dropRows(id).catch(() => {});
+        delete st.begun[id];
+        keepCardsState(st);
+      }
+      if (err.kind === "gone") continue;
+      cards_.failed.add(id);
+      did = full ? "이 기기의 저장 공간이 모자라 카드 그림을 받지 못했습니다" : `카드 그림을 받지 못했습니다: ${err.message}`;
+    }
+  }
+  cards_.line = did;
+  // The open chat's card may still be on its way up from the other device: looked for again for a while.
+  const open = state.current?.card?.id;
+  if (!open || charx.cardNow(open)) cards_.looks = 0;
+  else if (document.visibilityState === "visible" && !syncList("nocard").includes(open) && !cards_.failed.has(open) && cards_.looks++ < 15) cards_.timer = setTimeout(syncNow, 60000);
+}
+
 document.addEventListener("visibilitychange", () => {
   // Back at this tab after a while: another device may have written since.
   if (document.visibilityState === "visible" && Date.now() - sync_.last > 30000) syncNow();
@@ -2068,6 +2240,7 @@ $("set-sync-now").onclick = async () => {
   saveSettings();
   drawSyncHelp();
   if (!syncOn()) return (note.textContent = syncLacks());
+  cards_.failed.clear();
   await syncNow();
   if (moved) note.textContent = `${moved} ${note.textContent}`;
 };
@@ -2082,11 +2255,10 @@ async function syncRekey() {
   const hub = sync.remote({ base: state.settings.freeSyncBase, repo, token: state.settings.freeSyncToken });
   if (!(await hub.check()).private) throw new sync.SyncError("저장소가 공개로 돼 있습니다. GitHub에서 비공개(Private)로 바꾼 뒤 다시 해 주세요.", "repo");
   let removed = 0;
+  const cards = [...(await hub.list("cards"))].filter(([, f]) => f.dir).map(([name]) => `cards/${name}`);
   // A long listing is cut short, so each folder is emptied until it lists nothing.
-  for (const dir of ["chats", "pics", "gone"]) {
+  for (const dir of ["chats", "pics", "gone", ...cards]) {
     for (let round = 0; round < 50; round++) {
-      const root = await hub.list("");
-      if (!root.get(dir)?.dir) break;
       const files = [...(await hub.list(dir))].filter(([, f]) => !f.dir);
       if (!files.length) break;
       for (const [name, f] of files) {
@@ -2120,6 +2292,8 @@ $("set-sync-rekey").onclick = async () => {
     clearTimeout(sync_.timer);
     if (sync_.running) await sync_.running;
     note.textContent = "저장소를 비우는 중…";
+    await stopCards();
+    cards_.failed.clear();
     await syncRekey();
     await syncNow();
     if (!/실패/.test(note.textContent)) note.textContent = `암호를 다시 정했습니다. ${note.textContent}`;
@@ -2565,6 +2739,11 @@ $("log").addEventListener("click", async (e) => {
     return $("dlg-shot").showModal();
   }
   if (e.target.closest("[data-card-find]")) return $("card-file").click();
+  if (e.target.closest("[data-card-take]")) {
+    syncListSet("nocard", state.current?.card?.id, false);
+    if (!state.busy) renderChat();
+    return void syncNow();
+  }
   const draw = e.target.closest("[data-draw]");
   if (draw) {
     const turn = turns(s).find((t) => t.kind === "bot" && t.end === Number(draw.dataset.draw));

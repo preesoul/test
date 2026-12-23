@@ -2,7 +2,7 @@
 // and shown in it, and everything else a card adds for RisuAI's screen (status windows, made-up web pages) is
 // taken out, so that a chat from a card reads, sounds and looks as any other chat here does, with pictures.
 
-import { plainName } from "./charx.js?v=d447db9b07";
+import { plainName } from "./charx.js?v=6a07982f31";
 
 // --- finding a picture by the name a reply gives it ---------------------------------
 

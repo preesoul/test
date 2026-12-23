@@ -6,6 +6,8 @@
 //   key.bin            a sealed note, by which a wrong passphrase is told at once
 //   chats/<id>.bin     one sealed chat
 //   gone/<id>          a chat that was deleted on some device (an empty marker)
+//   pics/<id>.bin      one sealed picture of a chat: a portrait, an illustration
+//   cards/<id>/…       a character card a chat was started from, sealed in parts (js/cardsync.js)
 //
 // The token is the user's own, for that one repository, and is sent to GitHub alone.
 
@@ -83,7 +85,37 @@ export async function unseal(key, bytes) {
   return JSON.parse(dec.decode(plain));
 }
 
+const MAGIC_BYTES = [0x54, 0x43, 0x32]; // "TC2"
+/** Bytes sealed as they are, for what is large. `place` is where they are to lie: moved elsewhere, they do not open. */
+export async function sealBytes(key, bytes, place) {
+  const iv = crypto.getRandomValues(new Uint8Array(IV));
+  const body = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: enc.encode(place) }, key, bytes));
+  const out = new Uint8Array(MAGIC_BYTES.length + IV + body.length);
+  out.set(MAGIC_BYTES);
+  out.set(iv, MAGIC_BYTES.length);
+  out.set(body, MAGIC_BYTES.length + IV);
+  return out;
+}
+export async function unsealBytes(key, bytes, place) {
+  const from = MAGIC_BYTES.length + IV;
+  if (bytes.length < from + 16 || MAGIC_BYTES.some((b, i) => bytes[i] !== b)) throw new SyncError("저장소에 있는 카드 파일을 읽을 수 없습니다.", "bad");
+  try {
+    return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes.subarray(MAGIC_BYTES.length, from), additionalData: enc.encode(place) }, key, bytes.subarray(from)));
+  } catch {
+    throw new SyncError("저장소에 있는 카드 파일을 읽을 수 없습니다.", "bad");
+  }
+}
+
 // --- the repository ------------------------------------------------------------
+
+// GitHub refuses two changes made to a repository at once, so those of this page go one after another:
+// a chat sent while a card is on its way waits for the part being sent, not for the card.
+let changes = Promise.resolve();
+const inTurn = (work) => {
+  const done = changes.then(work);
+  changes = done.catch(() => {});
+  return done;
+};
 
 const b64 = (bytes) => {
   let s = "";
@@ -178,13 +210,13 @@ export function remote({ base, repo, token }) {
     },
     /** Writes a file; `sha` is the version being replaced, when there is one. Answers the new version. */
     async write(path, bytes, sha, signal) {
-      const response = await call(`/contents/${segments(path)}`, { method: "PUT", body: { message: "sync", content: b64(bytes), ...(sha ? { sha } : {}) }, signal });
+      const response = await inTurn(() => call(`/contents/${segments(path)}`, { method: "PUT", body: { message: "sync", content: b64(bytes), ...(sha ? { sha } : {}) }, signal }));
       if (!response.ok) throw await fail(response, "대화 올리기");
       const done = await response.json().catch(() => ({}));
       return String(done?.content?.sha ?? "");
     },
     async remove(path, sha, signal) {
-      const response = await call(`/contents/${segments(path)}`, { method: "DELETE", body: { message: "sync", sha }, signal });
+      const response = await inTurn(() => call(`/contents/${segments(path)}`, { method: "DELETE", body: { message: "sync", sha }, signal }));
       if (!response.ok && response.status !== 404) throw await fail(response, "지운 대화 반영");
     },
   };

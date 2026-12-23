@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>test</title>
-  <link rel="stylesheet" href="css/style.css?v=d447db9b07">
+  <link rel="stylesheet" href="css/style.css?v=6a07982f31">
 </head>
 <body>
 <div id="app">
@@ -60,7 +60,7 @@
         <button type="button" id="new-card-drop" hidden>카드 지우기</button>
         <input id="new-card-file" type="file" hidden>
       </div>
-      <small id="new-card-note">.charx 카드를 고르면 아래 칸이 채워지고, 카드의 그림이 대화 중에 나옵니다. 카드와 그림은 이 브라우저에만 저장됩니다.</small>
+      <small id="new-card-note">.charx 카드를 고르면 아래 칸이 채워지고, 카드의 그림이 대화 중에 나옵니다. 카드와 그림은 이 브라우저에 저장되고, 설정에서 이어 가기를 켜 두면 내 다른 기기로도 넘어갑니다.</small>
       <div id="new-card-more" hidden>
         <label id="new-user-row">내 이름
           <input id="new-user" type="text" maxlength="40" placeholder="카드가 나를 부르는 자리에 들어갑니다. 비우면 '유저'">
@@ -209,9 +209,9 @@
       <button id="set-import" type="button">파일에서 가져오기</button>
       <input id="set-import-file" type="file" accept=".json,application/json" hidden>
     </div>
-    <small id="set-move-note">대화는 이 브라우저에만 저장됩니다. 다른 기기에서 이어 가려면 여기서 파일로 내보내고, 그 기기에서 가져오세요. 파일에는 모든 대화와 배정한 음성이 들어가고, API 키와 설정은 들어가지 않습니다. 가져올 때 같은 대화가 있으면 더 나중에 고친 쪽이 남습니다. charx 카드에 든 그림은 파일에도, 아래의 이어 가기에도 들어가지 않습니다. 다른 기기에서는 같은 charx 파일을 한 번 불러오면 그림이 나옵니다.</small>
+    <small id="set-move-note">대화는 이 브라우저에만 저장됩니다. 다른 기기에서 이어 가려면 여기서 파일로 내보내고, 그 기기에서 가져오세요. 파일에는 모든 대화와 배정한 음성이 들어가고, API 키와 설정은 들어가지 않습니다. 가져올 때 같은 대화가 있으면 더 나중에 고친 쪽이 남습니다. charx 카드에 든 그림은 이 파일에 들어가지 않습니다. 아래의 이어 가기를 쓰거나, 다른 기기에서 같은 charx 파일을 한 번 불러오면 나옵니다.</small>
     <label class="check"><input id="set-sync" type="checkbox"> 이 기기에서 자동으로 이어 가기</label>
-    <small>켜 두면 대화가 바뀔 때마다 암호로 잠근 채 내 GitHub 비공개 저장소에 올리고, 페이지를 열 때 받아 옵니다. 저장소에는 읽을 수 없는 암호문만 남습니다. 같은 대화를 두 기기에서 따로 고쳤으면 더 나중에 고친 쪽이 그 이름으로 남고, 다른 쪽은 "(겹친 사본)"이라는 대화로 따로 남습니다. 이 칸은 기기마다 따로 켭니다. 꺼 둔 동안 지운 대화는 다른 기기에서 지워지지 않습니다.</small>
+    <small>켜 두면 대화가 바뀔 때마다 암호로 잠근 채 내 GitHub 비공개 저장소에 올리고, 페이지를 열 때 받아 옵니다. 저장소에는 읽을 수 없는 암호문만 남습니다. 같은 대화를 두 기기에서 따로 고쳤으면 더 나중에 고친 쪽이 그 이름으로 남고, 다른 쪽은 "(겹친 사본)"이라는 대화로 따로 남습니다. 이 칸은 기기마다 따로 켭니다. 꺼 둔 동안 지운 대화는 다른 기기에서 지워지지 않습니다. 대화를 시작한 charx 카드와 그 그림도 같이 넘어갑니다. 카드를 지우면 그 기기에서만 지워집니다.</small>
     <label>GitHub 토큰 (대화를 둘 저장소 하나만 쓰는 것)
       <input id="set-sync-token" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…">
       <small><a id="set-sync-token-link" target="_blank" rel="noopener" href="https://github.com/settings/personal-access-tokens/new">토큰 만들기 화면 열기</a> · 열린 화면에서 Repository access를 "Only select repositories"로 바꿔 저장소 하나를 고르고, 맨 아래 Generate token을 누른 뒤 나온 값을 복사해 여기에 붙여 넣습니다. 나머지 칸은 채워져 있습니다.</small>
@@ -404,6 +404,6 @@
   </form>
 </dialog>
 
-<script type="module" src="js/app.js?v=d447db9b07"></script>
+<script type="module" src="js/app.js?v=6a07982f31"></script>
 </body>
 </html>

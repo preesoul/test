@@ -1,7 +1,8 @@
 // Character cards: a .charx file (a zip with card.json, its pictures, and the
 // module.risum RisuAI adds) read in the browser and kept here, so that a chat can
 // be started from it and show its pictures. Nothing of a card is sent anywhere by
-// this file, and nothing in a card is run: it is read as text, numbers and pictures.
+// this file (js/cardsync.js does that, sealed, where the user keeps devices in step),
+// and nothing in a card is run: it is read as text, numbers and pictures.
 //
 // Kept in IndexedDB "barp-free-cards", apart from the chats: "cards" holds what a
 // card says, "files" its pictures under [card, number]. A chat names its card by
@@ -12,7 +13,7 @@ const DB = "barp-free-cards";
 const ID = /^[0-9a-f]{64}$/;
 export const isCardId = (x) => typeof x === "string" && ID.test(x);
 
-const LIMIT = { files: 100000, text: 20 * 1024 * 1024, picture: 30 * 1024 * 1024, all: 1024 * 1024 * 1024 };
+export const LIMIT = { files: 100000, text: 20 * 1024 * 1024, picture: 30 * 1024 * 1024, all: 1024 * 1024 * 1024 };
 
 /** The number the card's own icon is kept under, beside its pictures. */
 export const ICON = 999999;
@@ -96,6 +97,64 @@ export async function dropCard(id) {
     URL.revokeObjectURL(url);
     urls.delete(key);
   }
+}
+
+// --- a card that comes from another device ---------------------------------------
+// Its pictures are put down as they come, and the card itself last, as with a file.
+
+export const pictureRow = (id, n) => tx("files", "readonly", (store) => store.get([id, n]));
+export const rowsHere = async (id) => new Set((await tx("files", "readonly", (store) => store.getAllKeys(filesOf(id)))).map(([, n]) => n));
+export const keepRows = (id, rows) => tx("files", "readwrite", (store) => rows.map(([n, row]) => store.put(row, [id, n])).at(-1));
+/** Takes away pictures whose card never came whole. A card that is here keeps its own. */
+export async function dropRows(id) {
+  const t = (await db()).transaction(["cards", "files"], "readwrite");
+  return new Promise((resolve, reject) => {
+    const has = t.objectStore("cards").getKey(id);
+    has.onsuccess = () => has.result === undefined && t.objectStore("files").delete(filesOf(id));
+    t.oncomplete = () => resolve();
+    t.onabort = t.onerror = () => reject(t.error || new Error("지우지 못했습니다."));
+  });
+}
+/** Lists a card, but only with exactly `count` files of it here: a listed card has all its pictures. Answers whether it did. */
+export async function listCard(card, count) {
+  const t = (await db()).transaction(["cards", "files"], "readwrite");
+  return new Promise((resolve, reject) => {
+    let whole = false;
+    const n = t.objectStore("files").count(filesOf(card.id));
+    n.onsuccess = () => {
+      whole = n.result === count;
+      if (whole) t.objectStore("cards").put(card);
+    };
+    t.oncomplete = () => resolve(whole);
+    t.onabort = t.onerror = () => reject(t.error || new Error("저장하지 못했습니다."));
+  });
+}
+/** A card as another device sent it, held to the shape this page gives one. Null when it is not that. */
+export function cleanCard(raw, id) {
+  if (!isObject(raw) || raw.id !== id || !Array.isArray(raw.pictures) || raw.pictures.length > LIMIT.files) return null;
+  const words = (x, max) => (typeof x === "string" ? x.slice(0, max) : "");
+  const number = (x) => (Number.isFinite(x) && x >= 0 ? x : 0);
+  const card = { id, name: words(raw.name, 80) || "이름 없는 카드", nickname: words(raw.nickname, 80) };
+  for (const k of ["description", "personality", "scenario", "examples", "system", "after", "depth"]) card[k] = words(raw[k], 200000);
+  card.greetings = (Array.isArray(raw.greetings) ? raw.greetings : []).map((g) => words(g, 60000)).filter(Boolean).slice(0, 50);
+  card.lore = (Array.isArray(raw.lore) ? raw.lore : [])
+    .filter((e) => isObject(e) && typeof e.text === "string" && e.text)
+    .slice(0, 400)
+    .map((e) => ({ title: words(e.title, 60), text: words(e.text, 20000), ...(typeof e.keys === "string" ? { keys: words(e.keys, 1000) } : {}), ...(e.idle === true ? { idle: true } : {}), ...(e.off === true ? { off: true } : {}) }));
+  card.scan = Math.min(Math.max(Math.round(Number(raw.scan)) || 5, 1), 50);
+  card.scripts = (Array.isArray(raw.scripts) ? raw.scripts : []).slice(0, 100).filter((s) => {
+    if (!isObject(s) || typeof s.in !== "string" || !s.in || s.in.length > 5000 || typeof s.out !== "string" || s.out.length > 200000 || typeof s.flags !== "string") return false;
+    try {
+      return !!new RegExp(s.in, s.flags);
+    } catch {
+      return false;
+    }
+  }).map((s) => ({ about: words(s.about, 60), in: s.in, out: s.out, flags: s.flags, order: Number(s.order) || 0 }));
+  card.unused = { scripts: number(raw.unused?.scripts), triggers: number(raw.unused?.triggers), assets: number(raw.unused?.assets) };
+  card.pictures = raw.pictures.map((n) => words(n, 200).replace(/[\u0000-\u001f"<>\uE000-\uF8FF]/g, ""));
+  card.size = number(raw.size);
+  card.made = Date.now();
+  return card;
 }
 
 // --- the zip -------------------------------------------------------------------
@@ -410,9 +469,10 @@ async function keepPictures(zip, card, pictures, icon, progress) {
     }
     await flush();
     const face = icon ? await readEntry(zip, icon, LIMIT.picture).catch(() => null) : null;
-    if (face && pictureKind(face)) await tx("files", "readwrite", (store) => store.put({ type: pictureKind(face), bytes: face.buffer }, [card.id, ICON]));
+    const faced = !!face && !!pictureKind(face);
+    if (faced) await tx("files", "readwrite", (store) => store.put({ type: pictureKind(face), bytes: face.buffer }, [card.id, ICON]));
     // The card itself last: a card that is listed has all its pictures.
-    await tx("cards", "readwrite", (store) => store.put({ ...card, pictures: kept, size, made: Date.now() }));
+    if (!(await listCard({ ...card, pictures: kept, size, made: Date.now() }, kept.length + (faced ? 1 : 0)))) throw new CardError("카드의 그림을 다 담지 못했습니다. 한 번 더 불러와 주세요.");
   } catch (err) {
     await tx("files", "readwrite", (store) => store.delete(filesOf(card.id))).catch(() => {});
     if (err?.name === "QuotaExceededError") throw new CardError("이 기기의 브라우저에 남은 저장 공간이 모자라 카드를 담지 못했습니다.");
