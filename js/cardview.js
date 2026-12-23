@@ -1,12 +1,8 @@
-// How a reply reads in a chat that was started from a card (js/charx.js): the
-// pictures it names are found among the card's, and what the card's own display
-// scripts dress up (a status window, a made-up web page) is drawn as they say.
-//
-// Nothing of it runs. What a script draws is stripped to plain markup and shown in
-// a frame that may not run scripts, send forms, open pages or load anything from
-// outside; it can only be looked at.
+// The words of a card (js/charx.js) made this page's own: the pictures a reply names are found among the card's
+// and shown in it, and everything else a card adds for RisuAI's screen (status windows, made-up web pages) is
+// taken out, so that a chat from a card reads, sounds and looks as any other chat here does, with pictures.
 
-import { plainName, ICON } from "./charx.js?v=e50403d105";
+import { plainName } from "./charx.js?v=e038b8c68a";
 
 // --- finding a picture by the name a reply gives it ---------------------------------
 
@@ -133,103 +129,213 @@ export function pictureList(card, max = 24000) {
   return lines.join("\n");
 }
 
-// --- a reply, dressed ----------------------------------------------------------------
+// --- what a card draws for itself -------------------------------------------------------
+
+const MACRO_IMG = /\{\{\s*(?:img|image|asset|emotion|raw|path)::([^{}]+)\}\}/gi;
+/** Whether a display script only puts a picture where a tag of the card's own stands. */
+const drawsPicture = (script) => {
+  MACRO_IMG.lastIndex = 0;
+  if (!MACRO_IMG.test(script.out)) return false;
+  const rest = script.out.replace(/<style\b[\s\S]*?<\/style>/gi, "").replace(MACRO_IMG, "").replace(/<[^>]*>/g, "");
+  return !/[\p{L}\p{N}$]/u.test(rest);
+};
+/** Whether a display script draws a panel of its own out of a block the model is told to write. */
+const drawsPanel = (script) => !drawsPicture(script) && /<[a-z!]/i.test(script.out);
+/** The patterns of the blocks a card draws panels from: [{in, flags}]. Kept with the chat, as every device needs them. */
+export function panelsOf(card) {
+  let size = 0;
+  return (card?.scripts || [])
+    .filter(drawsPanel)
+    .map((s) => ({ in: s.in, flags: s.flags }))
+    .filter((s) => (size += s.in.length) <= 20000)
+    .slice(0, 40);
+}
+/** How such a block begins, as plain letters: "[Date:" of the pattern "\[\s*Date:\s*(.*?)…". "" when that says too little. */
+export function opening(pattern) {
+  const plain = pattern
+    .replace(/^\^/, "")
+    .replace(/\\[sS][*+?]?/g, "")
+    .replace(/\\([[\](){}|.*+?^$/\\<>-])/g, "\u0001$1")
+    .split(/(?<!\u0001)[([{.*+?^$|\\]/)[0]
+    .replace(/\u0001/g, "")
+    .replace(/\s+/g, "");
+  return (plain.match(/\p{L}/gu) || []).length >= 4 ? plain : "";
+}
+/**
+ * A card's text without the parts that tell the model to write such blocks: the section the block stands in, from its
+ * heading or rule to the next, or the one paragraph where the text has no sections.
+ */
+export function withoutPanels(text, panels) {
+  const heads = panels.map((p) => opening(p.in)).filter(Boolean);
+  const told = (x) => heads.some((h) => x.replace(/\s+/g, "").includes(h));
+  if (!heads.length || !told(text)) return text;
+  const parts = [];
+  let fenced = false;
+  for (const line of text.split("\n")) {
+    if (/^\s*```/.test(line)) fenced = !fenced;
+    if (!parts.length || (!fenced && /^\s*(#{1,6}\s|-{3,}\s*$|={3,}\s*$)/.test(line))) parts.push([]);
+    parts.at(-1).push(line);
+  }
+  const drop = (part) => {
+    if (!told(part)) return part;
+    if (parts.length > 1 && part.length < text.length * 0.6) return "";
+    // Not a section of its own: the paragraph, with the fence around it.
+    return part
+      .replace(/```[^\n]*\n[\s\S]*?```/g, (m) => (told(m) ? "" : m))
+      .split(/\n{2,}/)
+      .filter((para) => !told(para))
+      .join("\n\n");
+  };
+  return parts
+    .map((p) => drop(p.join("\n")))
+    .filter((p) => p.trim())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+/** Whether a text (an entry of lore) is there only to have the model write such a block. */
+export const isForPanel = (text, panels) => panels.map((p) => opening(p.in)).some((h) => h && text.replace(/\s+/g, "").includes(h));
+
+const slow = new Set();
+/** A reply without the blocks its card would draw panels from. Where nothing else was said it is left as it is. */
+function withoutBlocks(text, panels, live) {
+  let t = text;
+  for (const p of panels) {
+    if (slow.has(p.in)) continue;
+    const began = Date.now();
+    try {
+      t = t.replace(new RegExp(p.in, p.flags), "");
+    } catch {
+      // A pattern that cannot run here takes nothing out.
+    }
+    // One that takes this long would hold the page up at every line.
+    if (Date.now() - began > 400) slow.add(p.in);
+  }
+  // The same kind of block written a little off its pattern, or by a card that is not on this device: [a | b | c] on lines of its own.
+  t = t.replace(/^[ \t]*\[(?!가림)[^[\]]*\|[^[\]]*\|[^[\]]*\][ \t]*$/gm, "");
+  // While a reply is being written, a block that has only begun.
+  if (live) t = t.replace(/(^|\n)[ \t]*(?:```[^\n]*\n\s*)?\[(?!가림)[^\]]*$/, "$1");
+  if (t === text) return text;
+  t = t.replace(/```[^\n`]*\s*```/g, "").replace(/\n{3,}/g, "\n\n").trim();
+  return t || live ? t : text;
+}
+
+// --- the form this page writes in -------------------------------------------------------
+// Here spoken words are plain and everything else stands between *asterisks*: the voices go by that. A card written
+// like a novel has it the other way round, plain narration and speech in quotation marks, or narration alone.
+
+const QUOTED = /"([^"\n]+)"|“([^”\n]+)”|「([^」\n]+)」|『([^』\n]+)』/g;
+/** Whether a line with no quotation marks tells rather than speaks. */
+function tells(line) {
+  const ends = line.split(/(?<=[.!?…。！？])\s+/).filter((x) => /\p{L}/u.test(x));
+  if (/[가-힣]/.test(line)) {
+    const plain = ends.filter((x) => /(?:^|[^니])다[.…!?]*["'’”)]*$/.test(x.trim())).length;
+    return plain > 0 && plain >= ends.length * 0.5 && (ends.length > 1 || line.length > 30);
+  }
+  return line.length > 60 && /\b(?:she|he|her|his|they|their)\b/i.test(line) && !/\b(?:I|I'm|my|you|your)\b/.test(line);
+}
+/** Whether a text with asterisks in it is a novel's page all the same: most of what stands outside them is told, not said. */
+function mostlyTold(t) {
+  const lines = t.replace(/\*[^*\n]+\*/g, "").replace(IMG, "").split("\n").filter((x) => /\p{L}/u.test(x));
+  const told = lines.filter((x) => tells(x.replace(QUOTED, "")));
+  const size = (list) => list.reduce((n, x) => n + x.length, 0);
+  return told.length > 1 && size(told) > size(lines) * 0.6;
+}
+/** Prose turned into this page's form. A text whose narration stands between asterisks already is in it. */
+export function pageForm(text) {
+  const t = text.replace(/\*\*([^*\n]+)\*\*/g, "$1");
+  if (t.includes("*") && !mostlyTold(t)) return t;
+  const act = (x) => {
+    const words = x.trim();
+    return !words ? "" : /[\p{L}\p{N}]/u.test(words) ? `*${words}*` : "";
+  };
+  return t
+    .split("\n")
+    .map((line) => {
+      if (!line.trim() || line.includes("*") || IMG_LINE.test(line) || /^\s*\[가림/.test(line)) return line;
+      // Pictures stand outside the asterisks.
+      const spoken = [...line.matchAll(QUOTED)];
+      const inTag = (at) => [...line.matchAll(IMG)].some((m) => at >= m.index && at < m.index + m[0].length);
+      const said = spoken.filter((m) => !inTag(m.index));
+      const wrap = (x) => x.split(IMG_WHOLE).map((bit) => (IMG_LINE.test(bit) ? bit : act(bit))).filter(Boolean).join(" ");
+      if (!said.length) return tells(line.replace(IMG, "")) ? wrap(line) : line;
+      const out = [];
+      let from = 0;
+      for (const m of said) {
+        const before = line.slice(from, m.index);
+        from = m.index + m[0].length;
+        // "이름: " before the words is who says them, not something told.
+        const who = !out.length && /^\s*[^\s:：][^:：\n]{0,25}[:：]\s*$/.test(before);
+        const words = m[1] ?? m[2] ?? m[3] ?? m[4];
+        out.push(who ? `${before.trim()} ${words}` : wrap(before), who ? "" : words);
+      }
+      out.push(wrap(line.slice(from)));
+      return out.filter(Boolean).join(" ");
+    })
+    .join("\n");
+}
+
+// --- a reply, with its pictures ----------------------------------------------------------
 
 const OPEN = "\uE000";
 const SHUT = "\uE001";
 const MARK = /\uE000(\d+)\uE001/g;
 const IMG = /<img\b[^>]*?\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|[“”]([^“”]*)[“”]|([^\s"'“”>]+))[^>]*>/gi;
-const MACRO_IMG = /\{\{\s*(?:img|image|asset|emotion|raw|path)::([^{}]+)\}\}/gi;
-const slow = new WeakSet();
+const IMG_LINE = /^\s*<img\b[^>]*>\s*$/i;
+const IMG_WHOLE = /(<img\b[^>]*>)/i;
 
 /** The words of a dressed text alone, as they are said or read by something other than the page. */
 export const bare = (text) =>
   String(text)
     .replace(MARK, " ")
-    // A status line left as it came, where the card that would have drawn it is not here.
-    .replace(/\[[^[\]]*\|[^[\]]*\]/g, " ")
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 
 /** What a script puts in place of what it matched: $1, $&, $<name> are the match's own. */
-function fillMatch(out, whole, groups, named, asHtml) {
-  const said = (x) => (asHtml ? String(x ?? "").replace(/\n/g, "<br>") : String(x ?? ""));
+function fillMatch(out, whole, groups, named) {
   return out.replace(/\$(?:(\$)|(&)|<([^>]+)>|(\d{1,2}))/g, (m, dollar, all, name, digits) => {
     if (dollar) return "$";
-    if (all) return said(whole);
-    if (name) return named ? said(named[name]) : m;
-    let n = Number(digits);
-    if (n >= 1 && n <= groups.length) return said(groups[n - 1]);
-    n = Number(digits[0]);
-    return n >= 1 && n <= groups.length ? said(groups[n - 1]) + digits.slice(1) : m;
+    if (all) return whole;
+    if (name) return named?.[name] ?? m;
+    const n = Number(digits);
+    if (n >= 1 && n <= groups.length) return groups[n - 1] ?? "";
+    const one = Number(digits[0]);
+    return one >= 1 && one <= groups.length ? (groups[one - 1] ?? "") + digits.slice(1) : m;
   });
 }
 
+/** What a card's reply says, in this page's form and without the card's own blocks. Picture tags are left as written. */
+export const plainReply = (text, panels, live = false) => pageForm(withoutBlocks(String(text ?? "").replace(/<!--[\s\S]*?-->/g, ""), panels || [], live).replace(/\n[ \t]*(?:-{3,}|_{3,}|\*{3,})[ \t]*(?=\n|$)/g, "\n").replace(/\n{3,}/g, "\n\n").trimEnd());
+
 /**
- * A reply as it is drawn: {text, frags}. In the text each picture and each thing a script drew is one mark,
- * on a paragraph of its own; `frags` says what each mark is: {kind: "pic", n, name, exact}, {kind: "lost", name}
- * or {kind: "html", html}. `card` is null where the card is not on this device: then the tags are only taken out.
+ * A reply as it is drawn: {text, frags}. In the text each picture is one mark, on a paragraph of its own; `frags` says
+ * which: {n, name, asked, exact}, or null for one that is not to be had. `card` is null where the card is not on this device.
  */
-export function dress(card, text, { char = "", user = "", live = false, seed = 0 } = {}) {
+export function dress(card, text, { panels = [], live = false, seed = 0 } = {}) {
   const frags = [];
   const mark = (frag) => `${OPEN}${frags.push(frag) - 1}${SHUT}`;
   let t = String(text ?? "").replace(/[\uE000\uE001]/g, "");
-  if (live) {
-    // The end of a reply still being written can be half a tag.
-    t = t.replace(/<(?:i(?:m(?:g[^>]*)?)?)?$/i, "").replace(/\{(?:\{[^{}]*\}?)?$/, "");
-  }
-  t = t.replace(/<!--[\s\S]*?-->/g, "");
-  const picture = (raw) => {
-    const name = String(raw).trim();
-    const hit = findPicture(card, name, seed);
-    if (hit) return mark({ kind: "pic", n: hit.n, name: plainName(card.pictures[hit.n]), asked: name, exact: hit.exact });
-    return mark(card ? { kind: "lost", name: name.slice(0, 80) } : { kind: "gone" });
-  };
-  t = t.replace(IMG, (m, a, b, c, d) => picture(a ?? b ?? c ?? d ?? "")).replace(MACRO_IMG, (m, name) => picture(name));
-
-  // Inside what a script draws, a picture is written as its number: the address goes in when it is shown.
-  const inFrame = (frag) => (frag?.kind === "pic" ? `<img src="cardpic:${frag.n}:">` : frag?.kind === "html" ? frag.html : "");
-  const src = (name) => {
-    const hit = findPicture(card, name, seed);
-    return hit ? `cardpic:${hit.n}:` : "";
-  };
-  const macros = (out) => {
-    let now = out
-      .replace(/\{\{\s*char\s*\}\}/gi, () => escapeText(char))
-      .replace(/\{\{\s*user\s*\}\}/gi, () => escapeText(user))
-      .replace(/\{\{\s*source::char\s*\}\}/gi, `cardpic:${ICON}:`)
-      .replace(/\{\{\s*(?:raw|path)::([^{}]+)\}\}/gi, (m, name) => src(name.trim()))
-      .replace(/\{\{\s*(?:img|image|asset|emotion)::([^{}]+)\}\}/gi, (m, name) => `<img src="${src(name.trim())}">`);
-    // What this page has no meaning for is left out, from the innermost outwards.
-    for (let i = 0; i < 8 && /\{\{[^{}]*\}\}/.test(now); i++) now = now.replace(/\{\{[^{}]*\}\}/g, "");
-    return now;
-  };
-  const drawn = (html) => {
-    if (live) return mark({ kind: "soon" });
-    const { html: clean, only } = cleanHtml(macros(html.replace(MARK, (m, i) => inFrame(frags[i]))), src, card.id);
-    if (only >= 0 && only !== ICON) return mark({ kind: "pic", n: only, name: plainName(card.pictures[only]), exact: true });
-    return clean ? mark({ kind: "html", html: clean }) : "";
-  };
-  for (const s of card?.scripts || []) {
-    if (slow.has(s)) continue;
-    const began = Date.now();
+  // The end of a reply still being written can be half a tag.
+  if (live) t = t.replace(/<(?:i(?:m(?:g[^>]*)?)?)?$/i, "").replace(/\{(?:\{[^{}]*\}?)?$/, "");
+  // A card with picture tags of another form has a script that says which picture each stands for.
+  for (const s of (card?.scripts || []).filter(drawsPicture)) {
     try {
-      const asHtml = /<[a-z!/]/i.test(s.out);
       t = t.replace(new RegExp(s.in, s.flags), (whole, ...rest) => {
+        if (/^<img\b/i.test(whole)) return whole;
         const named = rest.at(-1) && typeof rest.at(-1) === "object" ? rest.pop() : null;
-        const groups = rest.slice(0, -2);
-        const out = fillMatch(s.out.replaceAll("$n", "\n"), whole, groups, named, asHtml);
-        return asHtml ? drawn(out) : macros(out);
+        return [...fillMatch(s.out, whole, rest.slice(0, -2), named).matchAll(MACRO_IMG)].map((m) => `<img src="${m[1].trim().replace(/["<>]/g, "")}">`).join("");
       });
     } catch {
       // A script that cannot run here changes nothing.
     }
-    // A pattern that takes this long would hold the page up at every line.
-    if (Date.now() - began > 400) slow.add(s);
   }
-  // Markup written straight into the reply, as some cards have the model do.
-  if (card) t = t.replace(/<(style|div|table|details|section|center)\b[\s\S]*<\/(?:style|div|table|details|section|center)>/i, (html) => drawn(html));
+  t = plainReply(t.replace(MACRO_IMG, (m, name) => `<img src="${name.trim().replace(/["<>]/g, "")}">`), panels, live);
+  t = t.replace(IMG, (m, a, b, c, d) => {
+    const asked = (a ?? b ?? c ?? d ?? "").trim();
+    const hit = findPicture(card, asked, seed);
+    return mark(hit ? { n: hit.n, name: plainName(card.pictures[hit.n]), asked, exact: hit.exact } : null);
+  });
   return { text: settle(t), frags };
 }
 
@@ -261,114 +367,4 @@ function settle(text) {
     .map((p) => p.trim())
     .filter((p) => p.trim())
     .join("\n\n");
-}
-
-const escapeText = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-
-// --- what a script draws ---------------------------------------------------------------
-
-const TAGS = new Set(
-  ("a,abbr,article,aside,b,big,blockquote,br,button,caption,center,cite,code,col,colgroup,dd,del,details,dfn,div,dl,dt,em,figcaption,figure,font,footer,h1,h2,h3,h4,h5,h6," +
-    "header,hr,i,img,input,ins,kbd,label,li,main,mark,meter,nav,ol,p,pre,progress,q,rp,rt,ruby,s,samp,section,small,span,strike,strong,style,sub,summary,sup,table,tbody,td," +
-    "tfoot,th,thead,time,tr,tt,u,ul,var,wbr").split(","),
-);
-const ATTRS = new Set("align,alt,bgcolor,border,cellpadding,cellspacing,checked,class,color,cols,colspan,dir,face,for,height,high,id,lang,low,max,min,name,open,optimum,role,rowspan,size,span,start,style,title,type,valign,value,width".split(","));
-const cleaned = new Map();
-
-/** Markup with nothing but looks left in it: {html, only}; `only` is a picture's number when that one picture is all it shows, else -1. */
-export function cleanHtml(html, src = () => "", of = "") {
-  const key = `${of}\n${html}`;
-  if (cleaned.has(key)) return cleaned.get(key);
-  // Parsed apart from the page: nothing in it loads or runs.
-  const body = new DOMParser().parseFromString(`<!doctype html><body>${html}`, "text/html").body;
-  for (const el of [...body.querySelectorAll("*")]) {
-    const tag = el.localName;
-    if (!TAGS.has(tag) || el.namespaceURI !== "http://www.w3.org/1999/xhtml") {
-      // What a tag this page does not know holds is kept where it is words; what a program or a form would read is not.
-      if (/^(script|iframe|object|embed|template|noscript|svg|math|select|textarea|title|audio|video|source|link|meta|base)$/.test(tag) || el.namespaceURI !== "http://www.w3.org/1999/xhtml") el.remove();
-      else el.replaceWith(...el.childNodes);
-      continue;
-    }
-    const from = tag === "img" ? el.getAttribute("src") || "" : "";
-    for (const { name } of [...el.attributes]) if (!ATTRS.has(name)) el.removeAttribute(name);
-    if (tag === "input" && !/^(checkbox|radio|range)$/.test(el.getAttribute("type") || "")) el.remove();
-    if (tag === "img") {
-      const to = /^cardpic:\d+:$/.test(from) ? from : /^data:image\/(png|jpeg|webp|gif);base64,[\w+/=\s]+$/i.test(from) ? from : from ? src(from) : "";
-      if (to) el.setAttribute("src", to);
-      else el.remove();
-    }
-  }
-  const walk = document.createTreeWalker(body, NodeFilter.SHOW_COMMENT);
-  const notes = [];
-  while (walk.nextNode()) notes.push(walk.currentNode);
-  for (const note of notes) note.remove();
-  const pics = body.querySelectorAll("img");
-  const words = [...body.childNodes].map((n) => (n.nodeType === 1 ? [n, ...n.querySelectorAll("*")].filter((e) => e.localName !== "style").flatMap((e) => [...e.childNodes]) : [n])).flat().some((n) => n.nodeType === 3 && n.data.trim());
-  const only = pics.length === 1 && !words && !body.querySelector("input,button,table,hr") ? Number(/^cardpic:(\d+):$/.exec(pics[0].getAttribute("src"))?.[1] ?? -1) : -1;
-  const done = { html: words || pics.length || body.querySelector("input,button,table,hr") ? body.innerHTML.trim() : "", only };
-  if (cleaned.size > 300) cleaned.clear();
-  cleaned.set(key, done);
-  return done;
-}
-
-const POLICY = "default-src 'none'; style-src 'unsafe-inline'; img-src blob: data:";
-const LOOK =
-  ":root{color-scheme:dark}html,body{margin:0;padding:0;background:transparent}" +
-  'body{display:flow-root;color:#e6e9ee;font:15px/1.6 "Pretendard","Noto Sans KR","Malgun Gothic",system-ui,sans-serif;overflow-x:auto;overflow-y:hidden;overflow-wrap:anywhere}img{max-width:100%}';
-/** The page a frame shows. `address` gives the address of a picture by its number. */
-export async function framePage(html, address) {
-  const urls = new Map();
-  for (const [, n] of html.matchAll(/cardpic:(\d+):/g)) if (!urls.has(n)) urls.set(n, (await address(Number(n)).catch(() => "")) || "data:,");
-  return (
-    `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${POLICY}"><style>${LOOK}</style></head><body>` +
-    html.replace(/cardpic:(\d+):/g, (m, n) => urls.get(n)) +
-    "</body></html>"
-  );
-}
-
-// How tall each thing drawn came out, so that a chat opened again does not jump.
-const heights = new Map();
-const TALLEST = 4000;
-/** Puts the frame into the place drawn for it, once that place is near the view. `grew` is told when its height changes. */
-export function placeFrame(place, html, address, grew = () => {}) {
-  place.style.height = `${heights.get(html) || 160}px`;
-  const fill = async () => {
-    const page = await framePage(html, address);
-    if (!place.isConnected || place.firstChild) return;
-    const frame = document.createElement("iframe");
-    // No word that lets anything run, submit, open or leave: only that this page may measure it.
-    frame.setAttribute("sandbox", "allow-same-origin");
-    frame.setAttribute("referrerpolicy", "no-referrer");
-    frame.title = "카드 화면";
-    let changes = 0;
-    const measure = () => {
-      const doc = frame.contentDocument;
-      if (!doc?.body) return;
-      const h = Math.min(Math.ceil(doc.body.getBoundingClientRect().height), TALLEST);
-      // Something sized by the frame itself would grow with it for ever.
-      if (!h || h === heights.get(html) || ++changes > 20) return;
-      heights.set(html, h);
-      place.style.height = `${h}px`;
-      grew();
-    };
-    frame.addEventListener("load", () => {
-      const doc = frame.contentDocument;
-      if (!doc?.body) return;
-      place.style.height = `${heights.get(html) || 160}px`;
-      measure();
-      if (typeof ResizeObserver === "function") new ResizeObserver(measure).observe(doc.body);
-    });
-    frame.srcdoc = page;
-    place.append(frame);
-  };
-  if (typeof IntersectionObserver !== "function") return void fill();
-  const watch = new IntersectionObserver(
-    (seen) => {
-      if (!seen.some((one) => one.isIntersecting)) return;
-      watch.disconnect();
-      fill();
-    },
-    { rootMargin: "800px" },
-  );
-  watch.observe(place);
 }

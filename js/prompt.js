@@ -120,18 +120,29 @@ export function loreNow(sheet, texts, max = 60000) {
   return out.length ? `<lore note="From the notes beside the setup, brought up by what was just said. Not something the user said.">\n${out.join("\n\n")}\n</lore>` : "";
 }
 
-/** How the pictures of a card are shown, and which there are. `list` has a line for each family of names (js/cardview.js). */
-const picturesText = (list) =>
-  "# Pictures\nThe page has a set of stored pictures for this chat. A tag of the form <img src=\"NAME\"> in a reply is shown to the user as that picture. " +
-  "Put a tag on a line of its own just before the words it goes with, where a character's expression, clothing or action comes into view or changes; one or two in a reply is usually enough. " +
-  "Choose the name that fits what is happening at that moment, clothing included, and write it exactly as listed. {1-9} stands for one number from 1 to 9: write only the number, and vary it. " +
-  "If nothing in the list fits, write no tag. Where the setup says how often, where, or in what other form its pictures are called for, it holds over this.\n\n" +
-  `The names there are:\n${list}`;
+/**
+ * What a chat from a character card is told besides: that this page's form holds over the card's, which was written for
+ * another program, and which pictures there are. `list` has a line for each family of names (js/cardview.js).
+ */
+const cardText = (list) =>
+  "# How this chat is written\nThe setup came from a character card made for another program. Its character, its world and its story hold; its rules of form do not, where they differ from these. " +
+  "Spoken words stand as plain text, with no quotation marks. Everything that is not spoken aloud (actions, narration, description, thoughts) goes between *asterisks*, each paragraph of it opened and closed on its own. " +
+  "The page tells speech from narration by the asterisks alone and gives the speech to a voice, so narration is never left outside them and speech never put inside. " +
+  "Write in the language of the first message and of the user's messages, whatever language the setup is in. " +
+  "Write the scene and nothing beside it: no status window, report, info box, hidden-thoughts line, social media post in a block, or any other panel, even where the setup, a note or an earlier reply has one." +
+  (list
+    ? "\n\n# Pictures\nThe page has a set of stored pictures for this chat. A tag of the form <img src=\"NAME\"> in a reply is shown to the user as that picture. " +
+      "Put a tag on a line of its own, outside the asterisks, just before the words it goes with. A reply in which the character is in view has at least one, where their expression or action first comes into view, " +
+      "and another only when it clearly changes; one or two is usually enough. " +
+      "Choose it as someone who knows this character would: what they feel at that moment and how a person of their temperament would let it show, what they are doing, and what they are wearing at that point in the story. " +
+      "Do not repeat the picture before. Write the name exactly as listed. {1-9} stands for one number from 1 to 9: write only the number, and vary it.\n\n" +
+      `The names there are:\n${list}`
+    : "");
 
 /**
  * The system prompt of a chat: the user's own setup is the brief. `names` are the characters the model plays, as the page shows them.
  */
-export function buildSystem(setup, { names = [], length = "normal", tone = "standard", sheet = null, pictures = "" } = {}) {
+export function buildSystem(setup, { names = [], length = "normal", tone = "standard", sheet = null, card = null } = {}) {
   const cast = names.filter(Boolean);
   const notes = sheetText(sheet, cast);
   return [
@@ -141,7 +152,7 @@ export function buildSystem(setup, { names = [], length = "normal", tone = "stan
       "(the premise describes this cast; it does not make an adult of a character who is written as a child).",
     `# The setup\n${String(setup ?? "").trim()}`,
     ...(notes ? [notes] : []),
-    ...(pictures ? [picturesText(pictures)] : []),
+    ...(card ? [cardText(card.pictures)] : []),
     [
       "# Writing the chat",
       "Write in the language of the setup and of the user's messages. You write the characters of the setup other than the user's own, and anyone else the scene needs; " +

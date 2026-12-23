@@ -1,15 +1,15 @@
 // The page: sessions, the chat log, the dialogs.
 
-import { buildSystem, directorNote, sheetText, loreNow } from "./prompt.js?v=e50403d105";
-import { makeClient, listModels, runTurn, askOnce, explain, DEFAULT_MODEL } from "./api.js?v=e50403d105";
-import * as voice from "./voice.js?v=e50403d105";
-import { castVoices } from "./cast.js?v=e50403d105";
-import * as gemini from "./gemini.js?v=e50403d105";
-import * as picture from "./picture.js?v=e50403d105";
-import * as imagegen from "./imagegen.js?v=e50403d105";
-import * as sync from "./sync.js?v=e50403d105";
-import * as charx from "./charx.js?v=e50403d105";
-import { dress, bare, pictureList, placeFrame } from "./cardview.js?v=e50403d105";
+import { buildSystem, directorNote, sheetText, loreNow } from "./prompt.js?v=e038b8c68a";
+import { makeClient, listModels, runTurn, askOnce, explain, DEFAULT_MODEL } from "./api.js?v=e038b8c68a";
+import * as voice from "./voice.js?v=e038b8c68a";
+import { castVoices } from "./cast.js?v=e038b8c68a";
+import * as gemini from "./gemini.js?v=e038b8c68a";
+import * as picture from "./picture.js?v=e038b8c68a";
+import * as imagegen from "./imagegen.js?v=e038b8c68a";
+import * as sync from "./sync.js?v=e038b8c68a";
+import * as charx from "./charx.js?v=e038b8c68a";
+import { dress, bare, plainReply, pictureList, panelsOf, withoutPanels, isForPanel } from "./cardview.js?v=e038b8c68a";
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = "barp.settings";
@@ -108,26 +108,26 @@ const escapeHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt
 
 /**
  * Paragraphs, line breaks, and *actions* in italics. Nothing else is markup. `s` and `frags` are given for a chat
- * from a card: the marks in the text are its pictures and what its scripts drew (js/cardview.js), and **bold** is bold.
+ * from a card: a mark in the text is one of its pictures (js/cardview.js).
  */
 function format(text, s = null, frags = []) {
   return escapeHtml(text.trim())
     .split(/\n{2,}/)
     .map((p) => {
       const mark = /^\uE000(\d+)\uE001$/.exec(p.trim());
-      if (mark) return fragHtml(s, frags[mark[1]]);
+      if (mark) return s?.card ? cardPicture(s, frags[mark[1]]) : "";
       // The model's own report that it held something back.
       const held = /^\[가림[:：]/.test(p) ? ' class="held"' : "";
-      const bold = s?.card ? p.replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>") : p;
-      return `<p${held}>${bold.replace(/\*([^*\n]+)\*/g, "<em>$1</em>").replace(/\n/g, "<br>").replace(/[\uE000\uE001]/g, "")}</p>`;
+      return `<p${held}>${p.replace(/\*([^*\n]+)\*/g, "<em>$1</em>").replace(/\n/g, "<br>")}</p>`;
     })
     .join("");
 }
 
 // --- chats from a character card ------------------------------------------------
-// A chat started from a .charx names its card: s.card = {id, name, user, list, scan, greeted}. The card itself, with
-// its pictures, is kept apart (js/charx.js) and is on the devices where the file was opened; `list`, the names of
-// its pictures, is with the chat, as the model is told them wherever the chat goes on.
+// A chat started from a .charx names its card: s.card = {id, name, user, list, scan, greeted, panels, form}. The card
+// itself, with its pictures, is kept apart (js/charx.js) and is on the devices where the file was opened; `list`, the
+// names of its pictures, is with the chat, as the model is told them wherever the chat goes on. `panels` are the blocks
+// the card would draw on RisuAI's screen: they are taken out of replies here. `form` is the shape of the chat's own setup.
 
 const cardOf = (s) => (s?.card ? charx.cardNow(s.card.id) : null);
 // Cards looked for and not found on this device, and those being looked for.
@@ -144,47 +144,94 @@ function seekCard(s) {
     .then((card) => {
       seeking.delete(id);
       if (!card) lacking.add(id);
+      if (state.current?.card?.id === id) bringUp(state.current);
       if (state.current?.card?.id === id && !state.busy) renderChat();
     });
 }
-/** A reply with its pictures and drawn parts set apart: {text, frags}. As it is, where the chat has no card. */
+const CARD_FORM = 2;
+const panelsIn = (s) => s.card.panels || panelsOf(cardOf(s));
+/** A reply with its pictures set apart: {text, frags}. As it is, where the chat has no card. */
 const dressed = (s, texts, more = {}) => {
   const text = texts.join("\n\n");
-  return s.card ? dress(cardOf(s), text, { char: s.card.name, user: s.card.user, ...more }) : { text, frags: [] };
+  return s.card ? dress(cardOf(s), text, { panels: panelsIn(s), ...more }) : { text, frags: [] };
 };
 /** A reply's words alone, for what draws it or reads it. */
-const plainReply = (s, texts) => (s.card ? bare(dressed(s, texts).text) : texts.join("\n\n"));
+const wordsOf = (s, texts) => (s.card ? bare(dressed(s, texts).text) : texts.join("\n\n"));
+/** The chat so far as the model is sent it: a card chat's replies without the card's blocks and in this page's form, so that it goes on in it. */
+const historyOf = (s) =>
+  !s.card
+    ? s.messages
+    : s.messages.map((m) => {
+        if (m.role !== "assistant" || !Array.isArray(m.content)) return m;
+        const content = m.content.map((b) => {
+          const text = b.type === "text" ? plainReply(b.text, panelsIn(s)) : "";
+          return text && text !== b.text ? { ...b, text } : b;
+        });
+        return content.some((b, i) => b !== m.content[i]) ? { ...m, content } : m;
+      });
+/** The language the characters of a card chat speak: that of what has been said in it. A card's own setup is often in another. */
+function spokenIn(s) {
+  const said = s.messages.flatMap((m) => (Array.isArray(m.content) ? m.content.filter((b) => b.type === "text").map((b) => bare(dressed(s, [b.text]).text)) : [])).join("\n") || s.messages.map((m) => (typeof m.content === "string" ? m.content : "")).join("\n");
+  const n = (re) => (said.match(re) || []).length;
+  const ko = n(/[가-힣]/g);
+  const ja = n(/[ぁ-ゖァ-ヺ]/g);
+  const zh = n(/[一-鿿]/g);
+  const en = n(/[A-Za-z]/g) / 3;
+  if (!(ko + ja + zh + en)) return "ko";
+  return ko >= ja && ko >= zh && ko >= en ? "ko" : ja && ja * 4 >= zh && ja + zh >= en ? "ja" : zh >= en ? "zh" : "en";
+}
+/** What a card says of its character, without how it is to be played: what a voice is looked for from. */
+const characterOf = (s) => (s.scenario || "").split(/^## (?:Example dialogue|How it is played)$/m)[0];
+/** The setup and lore of a card chat as this page plays them, without what the card says for RisuAI's screen. */
+function tidyCard(s) {
+  const panels = panelsIn(s);
+  s.card.panels = panels;
+  s.scenario = withoutPanels(s.scenario, panels) || s.scenario;
+  if (s.sheet?.lore) {
+    s.sheet = cleanSheet({ ...s.sheet, lore: s.sheet.lore.filter((e) => !isForPanel(e.text, panels)) });
+    if (!Object.keys(s.sheet).length) delete s.sheet;
+  }
+  s.card.form = CARD_FORM;
+  s.system = systemOf(s);
+}
+const systemOf = (s) => buildSystem(s.scenario, { names: s.names, ...s.opts, sheet: s.sheet, card: s.card ? { pictures: s.card.list } : null });
+/** A card chat begun before this page put cards into its own form is put into it once, where it stands. */
+async function bringUp(s) {
+  if (!s?.card || s.card.form === CARD_FORM || state.busy) return;
+  const card = await charx.getCard(s.card.id).catch(() => null);
+  if (s.card.form === CARD_FORM || state.busy || sameChat(s) !== s) return;
+  // Its card is on another device: done there, or here once the file is opened.
+  if (!card && !s.card.panels) return;
+  tidyCard(s);
+  if (s.messages.length) s.revise = s.messages.length;
+  await saveSession(s);
+  if (state.current === s && !state.busy) renderChat();
+  // Voices looked for in the language of the setup rather than the one spoken are looked for again,
+  // unless the user picked one. The ones there were stay among the candidates.
+  const picked = Object.keys(s.cast?.avoided || {}).length;
+  if (!picked && (!s.cast || (!state.settings.freeVoiceLanguage && s.cast.language !== spokenIn(s))) && voiceOn() && state.settings.freeCast !== false && state.settings.apiKey) cast(s);
+}
 /** Whether nothing has been said yet but the card's own first line, which is not the model's to write again. */
 const atGreeting = (s) => !!s?.card?.greeted && s.messages.length === 2 && s.messages[1].role === "assistant";
 
-// What the frames on screen show, by the number each one carries.
-let frameItems = [];
-function fragHtml(s, frag) {
-  if (!frag || frag.kind === "gone") return "";
-  if (frag.kind === "soon") return `<div class="cardsoon">카드 화면을 그리는 중…</div>`;
-  if (frag.kind === "lost") return `<div class="cardlost">카드에 없는 그림: ${escapeHtml(frag.name)}</div>`;
-  if (frag.kind === "html") return `<div class="cardframe" data-frame="${frameItems.push(frag.html) - 1}"></div>`;
+function cardPicture(s, frag) {
+  if (!frag) return "";
   const url = charx.pictureUrlNow(s.card.id, frag.n);
   const title = frag.exact ? frag.name : `${frag.name} (답이 부른 이름: ${frag.asked})`;
   return `<img class="cardpic" alt="" title="${escapeHtml(title)}" data-cardpic="${frag.n}"${url ? ` src="${url}"` : ""}>`;
 }
-/** Puts the card's pictures and frames into the places drawn for them. */
+/** Puts the card's pictures into the places drawn for them. */
 async function fillCard(s, root) {
   if (!s?.card) return;
-  const id = s.card.id;
-  for (const el of root.querySelectorAll("[data-frame]")) {
-    const html = frameItems[Number(el.dataset.frame)];
-    if (html && !el.firstChild) placeFrame(el, html, (n) => charx.pictureUrl(id, n), stayDown);
-  }
   for (const el of root.querySelectorAll("img[data-cardpic]:not([src])")) {
-    const url = await charx.pictureUrl(id, Number(el.dataset.cardpic)).catch(() => "");
+    const url = await charx.pictureUrl(s.card.id, Number(el.dataset.cardpic)).catch(() => "");
     if (url && el.isConnected) el.src = url;
   }
 }
 // The log stays at its end while pictures come in, unless the user has scrolled up from it.
 let atEnd = true;
 const stayDown = () => {
-  if (atEnd) $("log").scrollTop = $("log").scrollHeight;
+  if (atEnd && state.current?.card) $("log").scrollTop = $("log").scrollHeight;
 };
 let wasAt = 0;
 $("log").addEventListener(
@@ -398,7 +445,6 @@ function renderChat() {
   $("btn-voices").hidden = !s || !voiceOn();
   drawCastState();
   sayItems = [];
-  frameItems = [];
   $("empty-key").hidden = chatReady();
   if (!s) {
     $("chat-title").textContent = "";
@@ -409,8 +455,8 @@ function renderChat() {
   $("chat-title").textContent = s.name;
   $("chat-face").innerHTML = faceHtml(castNames(s)[0], s);
   $("log").className = `faces-${faceSize()}`;
-  $("chat-sub").textContent = s.card ? `charx 카드 · ${s.card.name}` : (s.scenario || "").replace(/\s+/g, " ");
-  $("chat-sub").title = s.card ? "" : s.scenario || "";
+  $("chat-sub").textContent = (s.scenario || "").replace(/\s+/g, " ");
+  $("chat-sub").title = s.scenario || "";
   seekCard(s);
   const log = $("log");
   log.innerHTML = "";
@@ -443,7 +489,7 @@ function renderChat() {
   atEnd = !atGreeting(s);
   if (!atEnd) log.scrollTop = 0;
   wasAt = log.scrollTop;
-  fillPictures($("main")).then(stayDown);
+  fillPictures($("main")).then(() => s.card || (log.scrollTop = log.scrollHeight));
   fillCard(s, log);
   // What came of finding this chat's voices stays in view until the next message.
   const notice = notices.get(s.id);
@@ -498,6 +544,7 @@ function openSession(s) {
   $("app").classList.remove("menu");
   renderSessions();
   renderChat();
+  bringUp(s);
   $("input").focus();
 }
 
@@ -537,10 +584,11 @@ async function send(text) {
 
   // Lore whose keywords have just come up goes along with what the user said. It is not written into the chat.
   const began = s.messages.length;
+  const history = historyOf(s);
   const heard = s.messages.slice(-(s.card?.scan || LORE_DEPTH)).map((m) => (typeof m.content === "string" ? m.content : m.content.filter((b) => b.type === "text").map((b) => b.text).join("\n")));
   const lore = loreNow(s.sheet, heard);
   const last = s.messages[began - 1];
-  const sent = lore && typeof last?.content === "string" ? [...s.messages.slice(0, -1), { ...last, content: `${last.content}\n\n${lore}` }] : s.messages;
+  const sent = lore && typeof last?.content === "string" ? [...history.slice(0, -1), { ...last, content: `${last.content}\n\n${lore}` }] : history;
 
   try {
     const viaGemini = chatGemini();
@@ -642,9 +690,9 @@ function cast(s, { only = "", hint = "" } = {}) {
   const others = Object.entries(s.voices || {}).filter(([name, v]) => name !== only && v?.id);
   const avoided = only ? [...new Set([...(s.cast?.avoided?.[only] || []), ...(s.voices?.[only]?.id ? [s.voices[only].id] : [])])] : [];
   entry.done = castVoices(state.settings, {
-    setup: fullSetup(s),
+    setup: s.card ? characterOf(s) : fullSetup(s),
     names: only ? [only] : castNames(s),
-    language: state.settings.freeVoiceLanguage || (only ? s.cast?.language || "" : ""),
+    language: state.settings.freeVoiceLanguage || (s.card ? spokenIn(s) : only ? s.cast?.language || "" : ""),
     hints: only && hint ? { [only]: hint } : {},
     avoid: only ? { [only]: avoided } : {},
     taken: only ? others.map(([, v]) => v.id) : [],
@@ -893,9 +941,11 @@ function openNew() {
   $("dlg-new").showModal();
 }
 
-// The card the new chat is to start from, what was filled in from it, and which of its lore is used.
+// The card the new chat is to start from, and what was filled in from it.
 const CARD_NOTE = $("new-card-note").textContent;
-const newCard = { card: null, filled: "", lore: [], busy: false };
+const newCard = { card: null, filled: "", busy: false };
+/** A card as the setup of a chat here: without what it says for RisuAI's own screen. */
+const cardSetup = (card) => withoutPanels(charx.setupOf(card, cardWho(card)), panelsOf(card)) || card.name;
 const cardWho = (card, user = $("new-user").value.trim()) => ({ char: card.nickname || card.name, user: user || "유저" });
 
 async function drawCardList(chosen = "") {
@@ -912,7 +962,6 @@ function pickCard(card) {
   const untouched = !newCard.filled || $("new-scene").value === newCard.filled;
   const before = newCard.card;
   newCard.card = card;
-  newCard.lore = card ? card.lore.map((e) => ({ ...e })) : [];
   $("new-card-more").hidden = !card;
   $("new-first-row").hidden = false;
   $("new-card-drop").disabled = !card;
@@ -925,24 +974,16 @@ function pickCard(card) {
   }
   const words = [card.description, card.personality, card.scenario, card.examples, card.system, card.depth, card.after, ...card.greetings, ...card.lore.map((e) => e.text)].join("\n");
   $("new-user-row").hidden = !/\{\{\s*user\s*\}\}|<user>/i.test(words);
-  newCard.filled = $("new-scene").value = charx.setupOf(card, cardWho(card)) || card.name;
+  newCard.filled = $("new-scene").value = cardSetup(card);
   $("new-names").value = cleanName((card.nickname || card.name).replace(/[,，、]/g, " "));
-  $("new-greet-row").hidden = !card.greetings.length;
+  $("new-greet-row").hidden = card.greetings.length < 2;
   $("new-greet").innerHTML = card.greetings.map((g, i) => `<option value="${i}">${i ? `다른 첫 대사 ${i}` : "카드의 첫 대사로 시작"}</option>`).join("") + `<option value="">쓰지 않음</option>`;
   $("new-greet").value = card.greetings.length ? "0" : "";
   drawGreet();
-  $("new-lore-box").hidden = !newCard.lore.length;
-  $("new-lore").innerHTML = newCard.lore
-    .map((e, i) => {
-      const about = e.idle ? "키워드가 비어 있어 Risu에서도 쓰이지 않는 항목입니다. 켜면 매번 읽습니다." : e.keys ? `키워드가 나올 때: ${e.keys}` : "매번 읽음";
-      return `<div><label class="check"><input type="checkbox" data-lore-use="${i}"${e.off ? "" : " checked"}> ${escapeHtml(e.title || `항목 ${i + 1}`)}</label><small>${escapeHtml(about)}</small></div>`;
-    })
-    .join("");
-  drawLoreUse();
+  $("new-card-more").hidden = $("new-user-row").hidden && $("new-greet-row").hidden;
   $("new-create").disabled = false;
 }
 const drawGreet = () => ($("new-first-row").hidden = !!newCard.card && $("new-greet").value !== "");
-const drawLoreUse = () => ($("new-lore-count").textContent = `· ${newCard.lore.length}개 중 ${newCard.lore.filter((e) => !e.off).length}개 사용`);
 
 /** Opens a card file and keeps it, telling `note` how it goes. Answers the card, or null. */
 async function openCardFile(file, note) {
@@ -952,8 +993,7 @@ async function openCardFile(file, note) {
   try {
     const { card, had } = await charx.takeCard(file, (text) => (note.textContent = text));
     lacking.delete(card.id);
-    const out = [card.unused.scripts && `보낼 글을 고치는 정규식 ${card.unused.scripts}개`, card.unused.triggers && `트리거 ${card.unused.triggers}개`, card.unused.assets && `그림이 아닌 자료 ${card.unused.assets}개`].filter(Boolean);
-    note.textContent = `${had ? "이미 있는 카드입니다" : "카드를 불러왔습니다"}: ${card.name} · 그림 ${card.pictures.length}장 · 로어북 ${card.lore.length}개${out.length ? `. 이 페이지에서 쓰지 않는 것: ${out.join(", ")}` : ""}.`;
+    note.textContent = `${had ? "이미 있는 카드입니다" : "카드를 불러왔습니다"}: ${card.name}, 그림 ${card.pictures.length}장.`;
     return card;
   } catch (err) {
     note.textContent = err instanceof charx.CardError ? err.message : `카드를 불러오지 못했습니다: ${err?.message || String(err)}`;
@@ -987,8 +1027,10 @@ async function createSession() {
   const opts = { length: state.settings.length, tone: state.settings.tone };
   const { card } = newCard;
   const who = card && cardWho(card);
-  const first = card && $("new-greet").value !== "" ? charx.fillIn(card.greetings[Number($("new-greet").value)], who) : "";
-  const sheet = card ? cleanSheet({ lore: newCard.lore.map((e) => ({ ...e, text: charx.fillIn(e.text, who) })) }) : {};
+  const panels = card ? panelsOf(card) : [];
+  // The card's first line, in this page's form: the model goes on as it begins, and the voices read by it.
+  const first = card && $("new-greet").value !== "" ? plainReply(charx.fillIn(card.greetings[Number($("new-greet").value)], who), panels) : "";
+  const sheet = card ? cleanSheet({ lore: card.lore.filter((e) => !isForPanel(e.text, panels)).map((e) => ({ ...e, text: charx.fillIn(e.text, who) })) }) : {};
   const pictures = card?.pictures.length ? pictureList(card) : "";
   if (card) state.settings.cardUser = $("new-user").value.trim();
   else state.settings.lastFree = setup;
@@ -1004,7 +1046,7 @@ async function createSession() {
     scenario: setup,
     opts,
     // Built once: the same text is sent on every turn of this session.
-    system: buildSystem(setup, { names, ...opts, sheet, pictures }),
+    system: buildSystem(setup, { names, ...opts, sheet, card: card ? { pictures } : null }),
     // A card's first line stands in the chat as said by the character, after a word that the scene begins.
     messages: first
       ? [
@@ -1013,7 +1055,7 @@ async function createSession() {
         ]
       : [],
     ...(Object.keys(sheet).length ? { sheet } : {}),
-    ...(card ? { card: { id: card.id, name: who.char, user: who.user, list: pictures, scan: card.scan, greeted: !!first } } : {}),
+    ...(card ? { card: { id: card.id, name: who.char, user: who.user, list: pictures, scan: card.scan, greeted: !!first, panels, form: CARD_FORM } } : {}),
     ...(portrait ? { faces: { [names[0] || "상대"]: portrait } } : {}),
     notes: {},
     usage: {},
@@ -1092,21 +1134,23 @@ function drawCards() {
     : `<small>위에 등장인물 이름을 적으면 인물마다 카드가 생깁니다.</small>`;
   for (const box of $("setup-cards").querySelectorAll(".card")) for (const t of box.querySelectorAll("textarea")) t.value = setupCards.get(box.dataset.name)?.[t.dataset.card] || "";
 }
-const readLore = () => [...$("setup-lore").querySelectorAll(".card")].map((box) => ({ title: box.querySelector('[data-lore="title"]').value, keys: box.querySelector('[data-lore="keys"]').value, text: box.querySelector('[data-lore="text"]').value, off: !box.querySelector('[data-lore="on"]').checked }));
+const readLore = () => [...$("setup-lore").querySelectorAll(".card")].map((box) => ({ title: box.querySelector('[data-lore="title"]').value, text: box.querySelector('[data-lore="text"]').value, keys: box.querySelector('[data-lore="keys"]')?.value, off: box.querySelector('[data-lore="on"]')?.checked === false }));
 function drawLore(list) {
   $("setup-lore").innerHTML = list
     .map(
       () =>
         `<div class="card"><input type="text" maxlength="60" data-lore="title" placeholder="제목 (예: 이 도시의 규칙)">` +
-        `<input type="text" maxlength="1000" data-lore="keys" placeholder="키워드 (비우면 매번 읽음. 쉼표로 구분)">` +
+        (setupOf?.card ? `<input type="text" maxlength="1000" data-lore="keys" placeholder="키워드 (비우면 매번 읽음. 쉼표로 구분)">` : "") +
         `<textarea rows="3" maxlength="20000" data-lore="text" placeholder="내용"></textarea>` +
-        `<label class="check"><input type="checkbox" data-lore="on"> 이 항목 쓰기</label><button type="button" class="link" data-lore-del>이 항목 지우기</button></div>`,
+        (setupOf?.card ? `<label class="check"><input type="checkbox" data-lore="on"> 이 항목 쓰기</label>` : "") +
+        `<button type="button" class="link" data-lore-del>이 항목 지우기</button></div>`,
     )
     .join("");
   [...$("setup-lore").querySelectorAll(".card")].forEach((box, i) => {
     box.querySelector('[data-lore="title"]').value = list[i].title || "";
-    box.querySelector('[data-lore="keys"]').value = list[i].keys || "";
     box.querySelector('[data-lore="text"]').value = list[i].text || "";
+    if (!setupOf?.card) return;
+    box.querySelector('[data-lore="keys"]').value = list[i].keys || "";
     box.querySelector('[data-lore="on"]').checked = !list[i].off;
   });
 }
@@ -1172,7 +1216,7 @@ async function saveSetup() {
   s.leadName = names[0] || "상대";
   s.scenario = setup;
   // With the length and tone the chat was started with: what was changed since rides on the notes, as before.
-  s.system = buildSystem(setup, { names, ...s.opts, sheet, pictures: s.card?.list || "" });
+  s.system = systemOf(s);
   await saveSession(s);
   $("setup-title").value = s.name;
   $("setup-names").value = names.join(", ");
@@ -1227,15 +1271,9 @@ $("new-card-drop").onclick = async () => {
 };
 $("new-user").oninput = () => {
   const { card } = newCard;
-  if (card && $("new-scene").value === newCard.filled) newCard.filled = $("new-scene").value = charx.setupOf(card, cardWho(card)) || card.name;
+  if (card && $("new-scene").value === newCard.filled) newCard.filled = $("new-scene").value = cardSetup(card);
 };
 $("new-greet").onchange = drawGreet;
-$("new-lore").addEventListener("change", (e) => {
-  const one = newCard.lore[Number(e.target.dataset?.loreUse)];
-  if (!one) return;
-  one.off = !e.target.checked;
-  drawLoreUse();
-});
 // A chat whose card is not on this device: its file is asked for.
 $("card-file").onchange = async (e) => {
   const file = e.target.files?.[0];
@@ -1251,7 +1289,8 @@ $("card-file").onchange = async (e) => {
   if (card.id !== s.card.id) {
     if (state.busy || !confirm(`이 대화를 시작한 카드와 다른 파일입니다 (${card.name}). 이 카드의 그림을 이 대화에 쓸까요?`)) return;
     s.card = { ...s.card, id: card.id, list: pictureList(card) };
-    s.system = buildSystem(s.scenario, { names: s.names, ...s.opts, sheet: s.sheet, pictures: s.card.list });
+    s.card.panels = panelsOf(card);
+    s.system = systemOf(s);
     await saveSession(s);
   }
   if (state.current === s && !state.busy) renderChat();
@@ -1536,6 +1575,8 @@ function readChat(raw) {
             list: word(raw.card.list, 30000) || "",
             scan: Number.isInteger(raw.card.scan) ? Math.min(Math.max(raw.card.scan, 1), 50) : LORE_DEPTH,
             greeted: raw.card.greeted === true,
+            ...(Array.isArray(raw.card.panels) ? { panels: raw.card.panels.filter((p) => isText(p?.in) && isText(p?.flags) && p.in.length <= 5000).slice(0, 40).map((p) => ({ in: p.in, flags: p.flags.slice(0, 8) })) } : {}),
+            ...(raw.card.form === CARD_FORM ? { form: CARD_FORM } : {}),
           },
         }
       : {}),
@@ -2199,7 +2240,7 @@ async function illustrate(s, end) {
   const reply = turn ? turn.texts.join("\n\n") : "";
   if (!reply.trim()) return;
   // What is drawn from is the words: not the names of the card's pictures, nor its status window.
-  const said = plainReply(s, turn.texts);
+  const said = wordsOf(s, turn.texts);
   const key = s.messages[end];
   if (illus.get(key)?.state === "drawing") return;
   // The chat as it stands now, while it still holds this reply: the same message where the chat is the one this began in,
@@ -2528,7 +2569,7 @@ $("log").addEventListener("click", async (e) => {
   if (draw) {
     const turn = turns(s).find((t) => t.kind === "bot" && t.end === Number(draw.dataset.draw));
     if (!turn) return;
-    const said = plainReply(s, turn.texts);
+    const said = wordsOf(s, turn.texts);
     const parts = speakerParts(s, said);
     // What happens in the reply, as a start for the user to rewrite into what the picture should show.
     openFace(parts[0]?.who.name || castNames(s)[0], { at: turn.end, prompt: said.replace(/\s+/g, " ").trim().slice(0, 1200) });
