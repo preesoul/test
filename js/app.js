@@ -1,9 +1,9 @@
 // The page: sessions, the chat log, the dialogs.
 
-import { buildSystem, directorNote } from "./prompt.js?v=4b11ea7c0f";
-import { makeClient, listModels, runTurn, explain, DEFAULT_MODEL } from "./api.js?v=4b11ea7c0f";
-import * as voice from "./voice.js?v=4b11ea7c0f";
-import { castVoices } from "./cast.js?v=4b11ea7c0f";
+import { buildSystem, directorNote } from "./prompt.js?v=8e3d82418d";
+import { makeClient, listModels, runTurn, explain, DEFAULT_MODEL } from "./api.js?v=8e3d82418d";
+import * as voice from "./voice.js?v=8e3d82418d";
+import { castVoices } from "./cast.js?v=8e3d82418d";
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = "barp.settings";
@@ -449,6 +449,8 @@ function dropNotesFrom(s, index) {
 
 // --- casting: a voice for each character, from the setup ------------------------
 
+// How many voices a character keeps to choose from.
+const CANDIDATES = 30;
 // Chats whose voices are being found now: id → {abort, status, done}.
 const casting = new Map();
 // What came of it, by chat: id → {text, kind}.
@@ -495,11 +497,19 @@ function cast(s, { only = "", hint = "" } = {}) {
     .then(async (got) => {
       // A character the user switched off stays off under a new voice.
       for (const [name, v] of Object.entries(got.voices)) if (s.voices?.[name]?.off) v.off = true;
+      // Nothing the user has had to choose from is lost to a new search: the new candidates come first,
+      // then the ones there were, and the voice the character had.
+      const candidates = { ...(s.cast?.candidates || {}) };
+      for (const [name, list] of Object.entries(got.candidates)) {
+        const had = s.voices?.[name];
+        const before = [...(had?.id ? [{ id: had.id, name: had.name, about: had.about || "", preview: had.preview || "" }] : []), ...(Object.hasOwn(candidates, name) ? candidates[name] : [])];
+        candidates[name] = [...list, ...before.filter((c, i) => !list.some((n) => n.id === c.id) && before.findIndex((b) => b.id === c.id) === i)].slice(0, CANDIDATES);
+      }
       s.voices = { ...(s.voices || {}), ...got.voices };
       s.cast = {
         language: got.language,
         at: Date.now(),
-        candidates: { ...(s.cast?.candidates || {}), ...got.candidates },
+        candidates,
         avoided: only ? { ...(s.cast?.avoided || {}), [only]: avoided } : {},
       };
       await saveSession(s);
@@ -593,7 +603,7 @@ function drawVoices() {
           ? `<label>말투 지시 (영어 한두 단어. 대사 앞에 붙습니다)<input type="text" data-act="style" maxlength="60" spellcheck="false" placeholder="soft, calm" value="${escapeHtml(v.style || "")}"></label>`
           : "") +
         `<div class="row"><input type="text" data-act="hint" maxlength="200" placeholder="바라는 느낌. 예: 더 낮고 차분하게, 언니 같은 목소리"><button type="button" data-act="again"${dis || (state.settings.xiKey && state.settings.apiKey ? "" : " disabled")}>다시 찾기</button></div>` +
-        `<div class="row"><input type="text" data-act="paste" autocomplete="off" spellcheck="false" placeholder="직접 넣기: 음성 ID나 라이브러리 링크"><button type="button" data-act="pick"${dis}>적용</button></div>` +
+        `<div class="row"><input type="text" data-act="paste" autocomplete="off" spellcheck="false" placeholder="직접 넣기: 음성 이름, ID, 라이브러리 링크"><button type="button" data-act="pick"${dis}>적용</button></div>` +
         (v?.id ? `<label class="check"><input type="checkbox" data-act="off"${v.off ? " checked" : ""}> 이 인물은 음성 없이</label>` : "") +
         `</section>`
       );
@@ -778,14 +788,28 @@ $("cast-list").addEventListener("click", async (e) => {
   } else if (act === "again") {
     cast(s, { only: name, hint: section.querySelector("[data-act=hint]").value.trim() });
   } else if (act === "pick") {
-    const id = voice.voiceIdIn(section.querySelector("[data-act=paste]").value);
-    if (!id) return ($("cast-note").textContent = "음성 ID(영문과 숫자 20자)나 ElevenLabs 라이브러리의 음성 링크를 넣어 주세요.");
+    const typed = section.querySelector("[data-act=paste]").value.trim();
+    const id = voice.voiceIdIn(typed);
+    if (!typed) return ($("cast-note").textContent = "라이브러리 음성의 이름, 음성 ID(영문과 숫자 20자), 음성 링크 가운데 하나를 넣어 주세요.");
     if (!state.settings.xiKey) return ($("cast-note").textContent = "설정에 ElevenLabs API 키를 넣어야 합니다.");
     try {
-      const picked = await voice.voiceById(state.settings, id);
-      if (state.current !== s) return;
-      section.querySelector("[data-act=paste]").value = "";
-      await setVoice(s, name, picked);
+      if (id) {
+        const picked = await voice.voiceById(state.settings, id);
+        if (state.current !== s) return;
+        section.querySelector("[data-act=paste]").value = "";
+        await setVoice(s, name, picked);
+      } else {
+        // A name: the library's voices of that name are put among the candidates, for the user to choose from.
+        const found = (await voice.findVoices(state.settings, { search: typed.slice(0, 60), size: 8 })).map(({ id, name, about, preview }) => ({ id, name, about, preview }));
+        if (state.current !== s) return;
+        if (!found.length) return ($("cast-note").textContent = `라이브러리에서 "${typed}"(으)로 찾은 음성이 없습니다.`);
+        const kept = (s.cast ??= { language: "", at: Date.now(), candidates: {}, avoided: {} }).candidates?.[name] || [];
+        (s.cast.candidates ??= {})[name] = [...found, ...kept.filter((c) => !found.some((f) => f.id === c.id))].slice(0, CANDIDATES);
+        await saveSession(s);
+        section.querySelector("[data-act=paste]").value = "";
+        drawVoices();
+        $("cast-note").textContent = `"${typed}"(으)로 ${found.length}개를 찾아 후보 맨 위에 넣었습니다 (${found.map((f) => f.name).join(", ")}). "후보에서 바꾸기"에서 고르세요.`;
+      }
     } catch (err) {
       $("cast-note").textContent = err?.message || String(err);
     }
