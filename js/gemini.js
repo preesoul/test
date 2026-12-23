@@ -117,6 +117,37 @@ async function readEvents(response, each) {
   if (buffer.trim()) take(buffer);
 }
 
+/** One short answer to one question, not streamed. */
+export async function askOnce({ key, base, model, system, content, signal }) {
+  const url = `${(base || DEFAULT_BASE).replace(/\/+$/, "")}/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  for (let thinking = true; ; thinking = false) {
+    const body = {
+      systemInstruction: { parts: [{ text: String(system || "") }] },
+      contents: [{ role: "user", parts: [{ text: content }] }],
+      generationConfig: { maxOutputTokens: 4000, ...(thinking ? { thinkingConfig: { thinkingLevel: "LOW" } } : {}) },
+    };
+    let response;
+    try {
+      response = await fetch(url, { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": key }, body: JSON.stringify(body), signal });
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      throw new GeminiError("Gemini에 연결하지 못했습니다.");
+    }
+    if (!response.ok) {
+      const err = await failure(response);
+      if (response.status === 400 && thinking && /thinking|thought/i.test(err.detail)) continue;
+      throw err;
+    }
+    const answer = await response.json().catch(() => null);
+    const parts = answer?.candidates?.[0]?.content?.parts;
+    return (Array.isArray(parts) ? parts : [])
+      .filter((p) => typeof p?.text === "string" && p.thought !== true)
+      .map((p) => p.text)
+      .join("")
+      .trim();
+  }
+}
+
 /**
  * Runs one turn, as api.js's runTurn does for Claude. `messages` already ends
  * with the user's message; the reply is appended to it in the page's own form

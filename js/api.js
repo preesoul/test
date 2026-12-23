@@ -1,6 +1,6 @@
 // Talks to the Claude API from the browser with the official SDK.
 
-import Anthropic from "../vendor/anthropic-sdk.js?v=6538754311";
+import Anthropic from "../vendor/anthropic-sdk.js?v=6a6b877e06";
 
 export { Anthropic };
 
@@ -145,6 +145,20 @@ export async function runTurn({ client, model, effort, system, messages, fallbac
     restore?.();
     throw err;
   }
+}
+
+/** One short answer to one question, not streamed. */
+export async function askOnce({ client, model, system, content, signal }) {
+  const message = await client.messages.create(
+    { model, max_tokens: 8000, system, messages: [{ role: "user", content }], ...(NO_EFFORT.test(model) ? {} : { output_config: { effort: "low" } }) },
+    { signal, maxRetries: 1 },
+  );
+  if (message.stop_reason === "refusal") throw new Error("모델이 답하지 않았습니다 (refusal).");
+  return message.content
+    .filter((b) => b.type === "text")
+    .map((b) => b.text)
+    .join("")
+    .trim();
 }
 
 /** A message for the user, in Korean, for whatever the API threw. */

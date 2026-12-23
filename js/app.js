@@ -1,13 +1,13 @@
 // The page: sessions, the chat log, the dialogs.
 
-import { buildSystem, directorNote } from "./prompt.js?v=6538754311";
-import { makeClient, listModels, runTurn, explain, DEFAULT_MODEL } from "./api.js?v=6538754311";
-import * as voice from "./voice.js?v=6538754311";
-import { castVoices } from "./cast.js?v=6538754311";
-import * as gemini from "./gemini.js?v=6538754311";
-import * as picture from "./picture.js?v=6538754311";
-import * as imagegen from "./imagegen.js?v=6538754311";
-import * as sync from "./sync.js?v=6538754311";
+import { buildSystem, directorNote } from "./prompt.js?v=6a6b877e06";
+import { makeClient, listModels, runTurn, askOnce, explain, DEFAULT_MODEL } from "./api.js?v=6a6b877e06";
+import * as voice from "./voice.js?v=6a6b877e06";
+import { castVoices } from "./cast.js?v=6a6b877e06";
+import * as gemini from "./gemini.js?v=6a6b877e06";
+import * as picture from "./picture.js?v=6a6b877e06";
+import * as imagegen from "./imagegen.js?v=6a6b877e06";
+import * as sync from "./sync.js?v=6a6b877e06";
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = "barp.settings";
@@ -331,7 +331,9 @@ function renderChat() {
       const shots = (s.shots?.[t.end] || []).filter(picture.isPictureId);
       const pics = shots.length ? `<div class="shots">${shots.map((id) => `<img class="shot" alt="" data-pic="${id}" data-id="${id}" data-at="${t.end}">`).join("")}</div>` : "";
       const draw = drawable ? `<button type="button" class="draw" data-draw="${t.end}" title="이 답의 장면을 그림으로 만듭니다">🖼</button>` : "";
-      el.innerHTML = botHtml(s, t.texts, pics + warn + usageLine(u) + draw, t.thoughts);
+      const il = illus.get(illusKey(s, t));
+      const drawing = il?.state === "drawing" ? `<div class="status">삽화 그리는 중…</div>` : il?.state === "failed" ? `<div class="warn">삽화를 그리지 못했습니다: ${escapeHtml(il.text)}</div>` : "";
+      el.innerHTML = botHtml(s, t.texts, pics + drawing + warn + usageLine(u) + draw, t.thoughts);
     } else {
       el.innerHTML = format(t.text);
     }
@@ -465,6 +467,8 @@ async function send(text) {
     renderChat();
     // The new reply is said aloud as it arrives, each speaker in their own voice.
     if (voiceOn() && state.settings.freeVoiceWhen === "auto") speakLast(s);
+    // And drawn, when that is switched on. It takes a while, and the chat goes on meanwhile.
+    illustrate(s, s.messages.length - 1);
   } catch (err) {
     state.busy = false;
     await saveSession(s);
@@ -1536,6 +1540,89 @@ function dropShotsFrom(s, index) {
   for (const key of Object.keys(s.shots || {})) if (Number(key) >= index) delete s.shots[key];
 }
 
+
+// --- an illustration with each reply ---------------------------------------------
+// With it switched on, each reply gets one picture under it. The chat's own model
+// reads the reply and says what the picture shows; the image maker draws it, the
+// portrait of the character most in view going along. What the image maker will
+// draw is its own to decide: nothing here is written to get round it.
+
+const ILLUSTRATOR =
+  "You write the prompt for one illustration of a moment in an interactive story that an adult writer is testing. " +
+  "You are given the story's setup, the names of its characters, the user's last message, and the reply to illustrate.\n\n" +
+  "Choose the one moment of the reply that is most worth seeing, and describe that single picture for an image model: who is in it and what they look like " +
+  "(from the setup; a named character keeps the same look every time), what they are doing, their expression, clothing, the place, the light, the framing. " +
+  "The story's premise holds for the picture as it does for the text: every character is an adult, and is drawn as one. " +
+  "Show the moment as the reply has it: do not tone it down, and do not add what the text does not have. " +
+  "No speech bubbles, captions or lettering in the picture. If a style is given, name it at the end.\n\n" +
+  "Answer in English, in this form and nothing else:\n" +
+  "WHO: <the one listed character most in view, named exactly as listed, or none>\n" +
+  "<one paragraph, under 120 words, describing the picture>";
+
+// What is being drawn or could not be, by reply: {state: "drawing" | "failed", text}. Not kept beyond this page.
+const illus = new Map();
+const illusKey = (s, turn) => {
+  const text = turn.texts.join("\n\n");
+  return `${s.id}:${turn.end}:${text.length}:${text.slice(0, 40)}`;
+};
+const autoImage = () => state.settings.freeAutoImage === true && !!imagegen.imageKey(state.settings);
+
+/** One answer from the chat's own model. */
+const writeOnce = (system, content) =>
+  chatGemini()
+    ? gemini.askOnce({ key: gemini.geminiKey(state.settings), base: state.settings.geminiBase, model: chatGemini(), system, content })
+    : askOnce({ client: makeClient(state.settings), model: state.settings.model, system, content });
+
+async function illustrate(s, end) {
+  if (!autoImage()) return;
+  const turn = turns(s).find((t) => t.kind === "bot" && t.end === end);
+  const reply = turn ? turn.texts.join("\n\n") : "";
+  if (!reply.trim()) return;
+  const key = illusKey(s, turn);
+  if (illus.get(key)?.state === "drawing") return;
+  const show = () => {
+    if (state.current?.id === s.id && !state.busy) renderChat();
+  };
+  illus.set(key, { state: "drawing" });
+  show();
+  try {
+    const names = castNames(s);
+    const before = lastUserIndex({ messages: s.messages.slice(0, end) });
+    const asked = before >= 0 ? parts(s, before)[0] : "";
+    const style = String(state.settings.imageStyle || "").trim().slice(0, 200);
+    const content =
+      `<setup>\n${(s.scenario || "").slice(0, 6000)}\n</setup>\n<characters>${names.join(", ")}</characters>\n` +
+      `<user_message>\n${asked.slice(0, 2000)}\n</user_message>\n<reply>\n${reply.slice(0, 6000)}\n</reply>` +
+      (style ? `\n<style>${style}</style>` : "");
+    // No brief (the model would not write one, or could not be reached): the reply itself is what the picture is asked from.
+    const wrote = await writeOnce(ILLUSTRATOR, content).catch(() => "");
+    let who = (/^\s*WHO:\s*(.+?)\s*$/im.exec(wrote)?.[1] || "").trim();
+    const brief = wrote.replace(/^\s*WHO:.*$/im, "").trim().slice(0, 2000) || reply.replace(/\s+/g, " ").trim().slice(0, 1200);
+    const faced = (name) => names.includes(name) && !!s.faces && Object.hasOwn(s.faces, name) && picture.isPictureId(s.faces[name]);
+    if (!faced(who)) who = speakerParts(s, reply).map((p) => p.who.name).find(faced) || "";
+    const reference = who ? await picture.pictureBase64(s.faces[who]) : null;
+    const blob = await imagegen.makeImage(state.settings, {
+      prompt: (reference ? `The attached picture shows the character ${who}. Keep this character's face, hair and look as in the picture.\n\n` : "") + brief + (style && !brief.includes(style) ? `\n\nStyle: ${style}` : ""),
+      reference,
+      shape: Object.hasOwn(imagegen.SHAPES, state.settings.imageShape) ? state.settings.imageShape : "portrait",
+    });
+    const id = await picture.keepPicture(await picture.shrink(blob));
+    // Only under the reply it was drawn for: that reply may have been undone or written again meanwhile.
+    const now = sameChat(s);
+    const still = now && turns(now).find((t) => t.kind === "bot" && t.end === end);
+    if (!still || still.texts.join("\n\n") !== reply) return;
+    const list = ((now.shots ??= {})[end] ??= []);
+    if (!list.includes(id) && list.length < SHOTS_MAX) list.push(id);
+    await saveSession(now);
+    illus.delete(key);
+  } catch (err) {
+    illus.set(key, { state: "failed", text: (err?.message || String(err)).slice(0, 300) });
+  } finally {
+    if (illus.get(key)?.state === "drawing") illus.delete(key);
+    show();
+  }
+}
+
 // The portrait dialog: for one character of the open chat.
 const face = { name: "", loaded: null, place: { zoom: 1, x: 0.5, y: 0.5 }, made: null, at: null, abort: null };
 const FRAME = { w: 240, h: 320 };
@@ -1822,6 +1909,8 @@ function openImageSettings() {
   $("set-image-base-gemini").value = state.settings.imageBaseGemini || "";
   $("set-image-base-openai").value = state.settings.imageBaseOpenAI || "";
   $("set-face-size").value = faceSize();
+  $("set-auto-image").checked = state.settings.freeAutoImage === true;
+  $("set-image-style").value = state.settings.imageStyle || "";
 }
 const holdImageDraft = () => (imageDraft[imageShown] = { key: $("set-image-key").value.trim(), model: $("set-image-model").value.trim() });
 $("set-image-provider").onchange = (e) => {
@@ -1840,6 +1929,8 @@ function takeImageSettings() {
     imageBaseGemini: $("set-image-base-gemini").value.trim(),
     imageBaseOpenAI: $("set-image-base-openai").value.trim(),
     freeFaceSize: Object.hasOwn(FACE_SIZES, $("set-face-size").value) ? $("set-face-size").value : "m",
+    freeAutoImage: $("set-auto-image").checked,
+    imageStyle: $("set-image-style").value.trim().slice(0, 200),
   });
 }
 $("btn-settings").onclick = openSettings;

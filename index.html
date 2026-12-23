@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>test</title>
-  <link rel="stylesheet" href="css/style.css?v=6538754311">
+  <link rel="stylesheet" href="css/style.css?v=6a6b877e06">
 </head>
 <body>
 <div id="app">
@@ -181,6 +181,11 @@
       <input id="set-image-model" type="text" list="set-image-models" autocomplete="off" spellcheck="false">
       <datalist id="set-image-models"></datalist>
     </label>
+    <label class="check"><input id="set-auto-image" type="checkbox"> 답마다 삽화 한 장을 자동으로 그리기</label>
+    <small>답이 끝나면 대화 모델이 본문에서 그릴 장면을 정해 지시문을 쓰고, 위에서 고른 곳이 그립니다. 인물의 프로필 사진이 있으면 기준으로 같이 보냅니다. 답마다 그림 한 장 값과 짧은 호출 하나가 더 듭니다. 장면은 본문 그대로 옮기지만, 무엇을 그려 줄지는 그림을 만드는 서비스의 기준을 따르고 거절되면 그 답 아래에 표시됩니다.</small>
+    <label>삽화 화풍 (비워도 됨)
+      <input id="set-image-style" type="text" maxlength="200" placeholder="예: 부드러운 채색의 애니메이션풍 일러스트">
+    </label>
     <h3>대화 옮기기</h3>
     <div class="row">
       <button id="set-export" type="button">파일로 내보내기</button>
@@ -344,6 +349,6 @@
   </form>
 </dialog>
 
-<script type="module" src="js/app.js?v=6538754311"></script>
+<script type="module" src="js/app.js?v=6a6b877e06"></script>
 </body>
 </html>
