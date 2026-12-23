@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>test</title>
-  <link rel="stylesheet" href="css/style.css?v=8e3d82418d">
+  <link rel="stylesheet" href="css/style.css?v=5489c41bbb">
 </head>
 <body>
 <div id="app">
@@ -153,6 +153,13 @@
       <small>연기 지시도 이 모델이 넣습니다. 대사마다 부르므로 빠르고 싼 모델(Haiku)을 권합니다.</small>
     </label>
     <small id="set-voice-used"></small>
+    <h3>대화 옮기기</h3>
+    <div class="row">
+      <button id="set-export" type="button">파일로 내보내기</button>
+      <button id="set-import" type="button">파일에서 가져오기</button>
+      <input id="set-import-file" type="file" accept=".json,application/json" hidden>
+    </div>
+    <small id="set-move-note">대화는 이 브라우저에만 저장됩니다. 다른 기기에서 이어 가려면 여기서 파일로 내보내고, 그 기기에서 가져오세요. 파일에는 모든 대화와 배정한 음성이 들어가고, API 키와 설정은 들어가지 않습니다. 가져올 때 같은 대화가 있으면 더 나중에 고친 쪽이 남습니다.</small>
     <details>
       <summary>고급</summary>
       <label>API 주소 (비우면 기본값)
@@ -209,6 +216,6 @@
   </form>
 </dialog>
 
-<script type="module" src="js/app.js?v=8e3d82418d"></script>
+<script type="module" src="js/app.js?v=5489c41bbb"></script>
 </body>
 </html>

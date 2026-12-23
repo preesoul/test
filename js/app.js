@@ -1,9 +1,9 @@
 // The page: sessions, the chat log, the dialogs.
 
-import { buildSystem, directorNote } from "./prompt.js?v=8e3d82418d";
-import { makeClient, listModels, runTurn, explain, DEFAULT_MODEL } from "./api.js?v=8e3d82418d";
-import * as voice from "./voice.js?v=8e3d82418d";
-import { castVoices } from "./cast.js?v=8e3d82418d";
+import { buildSystem, directorNote } from "./prompt.js?v=5489c41bbb";
+import { makeClient, listModels, runTurn, explain, DEFAULT_MODEL } from "./api.js?v=5489c41bbb";
+import * as voice from "./voice.js?v=5489c41bbb";
+import { castVoices } from "./cast.js?v=5489c41bbb";
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = "barp.settings";
@@ -891,6 +891,143 @@ $("set-voice-forget").onclick = async () => {
   const had = await voice.keptClips();
   await voice.forgetClips();
   $("set-voice-forget-note").textContent = `보관한 음성 ${had}개를 지웠습니다.`;
+};
+// --- moving chats between devices ----------------------------------------------
+// Chats live in this browser alone. A file carries them to another: every chat as it
+// is stored, voices included, and no key or setting.
+
+const MOVE_APP = "test-chat";
+
+function exportChats() {
+  const now = new Date();
+  const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}-${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}`;
+  const file = new Blob([JSON.stringify({ app: MOVE_APP, version: 1, exported: Date.now(), sessions: state.sessions })], { type: "application/json" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(file);
+  link.download = `test-chats-${stamp}.json`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+  return state.sessions.length;
+}
+
+const isText = (x) => typeof x === "string";
+/** A chat out of a file, made safe to store and draw; null when it is not one. */
+function readChat(raw) {
+  if (!raw || typeof raw !== "object" || !isText(raw.id) || !/^[\w-]{8,64}$/.test(raw.id)) return null;
+  if (!Array.isArray(raw.messages) || !isText(raw.system) || !isText(raw.scenario)) return null;
+  const messages = raw.messages.filter((m) => m && (m.role === "user" || m.role === "assistant") && (isText(m.content) || Array.isArray(m.content)));
+  if (messages.length !== raw.messages.length) return null;
+  const names = (Array.isArray(raw.names) ? raw.names : []).filter(isText).map((n) => n.slice(0, 24)).slice(0, 12);
+  const plain = (x) => (x && typeof x === "object" && !Array.isArray(x) ? x : {});
+  // A voice is kept only with a library id, and its sample only at a web address.
+  const voiceOf = (v) =>
+    v && isText(v.id) && /^[A-Za-z0-9]{20}$/.test(v.id)
+      ? { id: v.id, name: isText(v.name) ? v.name.slice(0, 120) : v.id, about: isText(v.about) ? v.about.slice(0, 200) : "", preview: isText(v.preview) && /^https?:\/\//.test(v.preview) ? v.preview : "" }
+      : null;
+  const voices = {};
+  for (const [name, v] of Object.entries(plain(raw.voices))) {
+    const one = voiceOf(v);
+    if (one && name !== "__proto__") voices[name] = { ...one, style: isText(v.style) ? v.style.replace(/[\[\]<>［］]/g, "").slice(0, 60) : "", why: isText(v.why) ? v.why.slice(0, 200) : "", note: isText(v.note) ? v.note.slice(0, 200) : "", ...(v.off === true ? { off: true } : {}) };
+  }
+  const lists = (from, each) => {
+    const out = {};
+    for (const [name, list] of Object.entries(plain(from))) if (name !== "__proto__" && Array.isArray(list)) out[name] = list.map(each).filter(Boolean).slice(0, CANDIDATES);
+    return out;
+  };
+  const number = (x, or) => (Number.isFinite(x) ? x : or);
+  return {
+    id: raw.id,
+    mode: "free",
+    leadName: isText(raw.leadName) && raw.leadName ? raw.leadName.slice(0, 24) : names[0] || "상대",
+    name: isText(raw.name) && raw.name ? raw.name.slice(0, 200) : "가져온 대화",
+    names,
+    scenario: raw.scenario,
+    opts: plain(raw.opts),
+    system: raw.system,
+    messages,
+    notes: plain(raw.notes),
+    usage: plain(raw.usage),
+    created: number(raw.created, Date.now()),
+    updated: number(raw.updated, Date.now()),
+    ...(Object.keys(voices).length ? { voices } : {}),
+    ...(raw.cast && typeof raw.cast === "object"
+      ? {
+          cast: {
+            language: isText(raw.cast.language) ? raw.cast.language.slice(0, 8) : "",
+            at: number(raw.cast.at, Date.now()),
+            candidates: lists(raw.cast.candidates, voiceOf),
+            avoided: lists(raw.cast.avoided, (id) => (isText(id) && /^[A-Za-z0-9]{20}$/.test(id) ? id : null)),
+          },
+        }
+      : {}),
+  };
+}
+
+/** Takes the chats of a file in. One that is here already is replaced only by a later version of itself. */
+async function importChats(file) {
+  if (state.busy) throw new Error("답을 쓰는 중에는 가져올 수 없습니다. 끝난 뒤에 다시 해 주세요.");
+  if (file.size > 200 * 1024 * 1024) throw new Error("파일이 너무 큽니다.");
+  let data;
+  try {
+    data = JSON.parse(await file.text());
+  } catch {
+    throw new Error("읽을 수 없는 파일입니다. 이 페이지에서 내보낸 .json 파일을 골라 주세요.");
+  }
+  if (!data || data.app !== MOVE_APP || !Array.isArray(data.sessions)) throw new Error("이 페이지에서 내보낸 파일이 아닙니다.");
+  const count = { added: 0, replaced: 0, kept: 0, bad: 0 };
+  for (const raw of data.sessions) {
+    const chat = readChat(raw);
+    if (!chat) {
+      count.bad++;
+      continue;
+    }
+    const at = state.sessions.findIndex((s) => s.id === chat.id);
+    if (at >= 0 && state.sessions[at].updated >= chat.updated) {
+      count.kept++;
+      continue;
+    }
+    // A chat whose voices are being found is left as it is until that is done.
+    if (at >= 0 && casting.has(chat.id)) {
+      count.kept++;
+      continue;
+    }
+    await saveSession(chat);
+    if (at >= 0) {
+      const open = state.current === state.sessions[at];
+      state.sessions[at] = chat;
+      if (open) state.current = chat;
+      count.replaced++;
+    } else {
+      state.sessions.push(chat);
+      count.added++;
+    }
+  }
+  state.sessions.sort((a, b) => b.updated - a.updated);
+  voice.stopVoice();
+  renderSessions();
+  renderChat();
+  return count;
+}
+
+$("set-export").onclick = () => {
+  if (!state.sessions.length) return ($("set-move-note").textContent = "내보낼 대화가 없습니다.");
+  const n = exportChats();
+  $("set-move-note").textContent = `대화 ${n}개를 파일로 내보냈습니다. 다른 기기의 이 페이지 설정에서 "파일에서 가져오기"로 여세요. 파일에는 대화 내용이 그대로 들어 있으니 보관에 주의하세요.`;
+};
+$("set-import").onclick = () => $("set-import-file").click();
+$("set-import-file").onchange = async (e) => {
+  const file = e.target.files?.[0];
+  e.target.value = "";
+  if (!file) return;
+  try {
+    const c = await importChats(file);
+    $("set-move-note").textContent =
+      `가져오기: 새 대화 ${c.added}개, 더 새로운 내용으로 바꾼 대화 ${c.replaced}개, 여기 것이 같거나 더 새로워 그대로 둔 대화 ${c.kept}개` + (c.bad ? `, 읽지 못한 항목 ${c.bad}개` : "") + ".";
+  } catch (err) {
+    $("set-move-note").textContent = err?.message || String(err);
+  }
 };
 $("btn-settings").onclick = openSettings;
 $("btn-key").onclick = openSettings;
