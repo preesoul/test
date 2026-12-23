@@ -185,3 +185,21 @@ dialog details summary { cursor: pointer; color: var(--muted); font-size: 13px; 
 
 /* The sync passphrase: hidden as typed, yet not a password field, so that no password manager fills it in. */
 .veil { -webkit-text-security: disc; }
+
+/* Character cards */
+.cardbox { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.cardbox small { margin-top: 0; }
+.cardbox .row { flex-wrap: wrap; }
+.cardbox .row select { flex: 1; min-width: 140px; width: auto; }
+#new-card-more { display: flex; flex-direction: column; gap: 10px; }
+#new-lore { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; max-height: 30vh; overflow-y: auto; }
+#new-lore small { margin: 0 0 0 24px; }
+#dlg-setup .card label.check { font-size: 13px; }
+.msg .cardpic { display: block; max-width: min(420px, 100%); max-height: 70vh; border-radius: 10px; margin: 2px 0 .6em; cursor: zoom-in; }
+.msg .cardpic:last-child { margin-bottom: 0; }
+.msg .cardpic:not([src]) { display: none; }
+.msg .cardlost, .msg .cardsoon { color: var(--muted); font-size: 12px; margin: 0 0 .6em; }
+.msg .cardframe { margin: 0 0 .6em; overflow: hidden; }
+.msg .cardframe:last-child { margin-bottom: 0; }
+.msg .cardframe iframe { display: block; width: 100%; height: 100%; border: 0; background: transparent; }
+.msg b { font-weight: 700; }

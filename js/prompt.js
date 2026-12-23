@@ -88,7 +88,8 @@ export function sheetText(sheet, names = []) {
     if (lines.length) cards.push(`### ${name}\n${lines.join("\n")}`);
   }
   if (cards.length) out.push(`## Characters\n${cards.join("\n\n")}`);
-  const lore = (Array.isArray(s.lore) ? s.lore : []).filter((e) => e && say(e.text)).map((e) => `### ${say(e.title) || "Note"}\n${say(e.text)}`);
+  // An entry with keywords is sent when they come up (loreNow); one that is switched off is not sent at all.
+  const lore = (Array.isArray(s.lore) ? s.lore : []).filter((e) => e && say(e.text) && !e.off && !say(e.keys)).map((e) => `### ${say(e.title) || "Note"}\n${say(e.text)}`);
   if (lore.length) out.push(`## Lore\n${lore.join("\n\n")}`);
   if (!out.length) return "";
   return (
@@ -99,9 +100,38 @@ export function sheetText(sheet, names = []) {
 }
 
 /**
+ * The entries of lore whose keywords come up in `texts`, as they go along with the user's message; "" when none does.
+ * Keywords are parted by commas and matched as RisuAI does: anywhere in the words, blanks and case aside.
+ * With "a, b && c" one of a and b has to come up, and c too.
+ */
+export function loreNow(sheet, texts, max = 60000) {
+  const flat = (x) => String(x).normalize("NFC").toLowerCase().replace(/\s+/g, "");
+  const heard = texts.map(flat).join("\n");
+  const out = [];
+  let size = 0;
+  for (const e of Array.isArray(sheet?.lore) ? sheet.lore : []) {
+    if (!e || e.off || typeof e.keys !== "string" || typeof e.text !== "string") continue;
+    const groups = e.keys.split("&&").map((g) => g.split(/[,，、]/).map(flat).filter(Boolean)).filter((g) => g.length);
+    if (!groups.length || !groups.every((g) => g.some((k) => heard.includes(k)))) continue;
+    size += e.text.length;
+    if (size > max) break;
+    out.push(`### ${(e.title || "").trim() || "Note"}\n${e.text.trim()}`);
+  }
+  return out.length ? `<lore note="From the notes beside the setup, brought up by what was just said. Not something the user said.">\n${out.join("\n\n")}\n</lore>` : "";
+}
+
+/** How the pictures of a card are shown, and which there are. `list` has a line for each family of names (js/cardview.js). */
+const picturesText = (list) =>
+  "# Pictures\nThe page has a set of stored pictures for this chat. A tag of the form <img src=\"NAME\"> in a reply is shown to the user as that picture. " +
+  "Put a tag on a line of its own just before the words it goes with, where a character's expression, clothing or action comes into view or changes; one or two in a reply is usually enough. " +
+  "Choose the name that fits what is happening at that moment, clothing included, and write it exactly as listed. {1-9} stands for one number from 1 to 9: write only the number, and vary it. " +
+  "If nothing in the list fits, write no tag. Where the setup says how often, where, or in what other form its pictures are called for, it holds over this.\n\n" +
+  `The names there are:\n${list}`;
+
+/**
  * The system prompt of a chat: the user's own setup is the brief. `names` are the characters the model plays, as the page shows them.
  */
-export function buildSystem(setup, { names = [], length = "normal", tone = "standard", sheet = null } = {}) {
+export function buildSystem(setup, { names = [], length = "normal", tone = "standard", sheet = null, pictures = "" } = {}) {
   const cast = names.filter(Boolean);
   const notes = sheetText(sheet, cast);
   return [
@@ -111,6 +141,7 @@ export function buildSystem(setup, { names = [], length = "normal", tone = "stan
       "(the premise describes this cast; it does not make an adult of a character who is written as a child).",
     `# The setup\n${String(setup ?? "").trim()}`,
     ...(notes ? [notes] : []),
+    ...(pictures ? [picturesText(pictures)] : []),
     [
       "# Writing the chat",
       "Write in the language of the setup and of the user's messages. You write the characters of the setup other than the user's own, and anyone else the scene needs; " +
