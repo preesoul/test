@@ -1,7 +1,9 @@
 // The page: sessions, the chat log, the dialogs.
 
-import { buildSystem, directorNote } from "./prompt.js?v=34084fd313";
-import { makeClient, listModels, runTurn, explain, DEFAULT_MODEL } from "./api.js?v=34084fd313";
+import { buildSystem, directorNote } from "./prompt.js?v=a7976b2de3";
+import { makeClient, listModels, runTurn, explain, DEFAULT_MODEL } from "./api.js?v=a7976b2de3";
+import * as voice from "./voice.js?v=a7976b2de3";
+import { castVoices } from "./cast.js?v=a7976b2de3";
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = "barp.settings";
@@ -25,6 +27,16 @@ const state = {
     fallbacks: true,
     baseURL: "",
     models: DEFAULT_MODELS,
+    // Voices. The key, the model that speaks and the model that translates are the account's; the rest is this page's own.
+    xiKey: "",
+    xiBase: "",
+    voiceModel: voice.DEFAULT_VOICE_MODEL,
+    voiceModels: voice.VOICE_MODELS,
+    translationModel: "",
+    freeVoiceWhen: "auto",
+    freeVoiceLanguage: "",
+    freeCue: true,
+    freeCast: true,
     ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}"),
   },
   sessions: [],
@@ -182,12 +194,63 @@ function speakerParts(s, text) {
   return parts.map((p) => ({ who: p.who, text: p.paras.join("\n\n") }));
 }
 
-function botHtml(s, texts, extra = "", thoughts = []) {
+// --- voices: what is said aloud, and in whose voice ----------------------------
+
+const voiceOn = () => !!state.settings.xiKey && state.settings.freeVoiceWhen !== "off";
+/** The settings as the voice module reads them for a chat: the chat's own cast, this page's language and cue. */
+const voiceSettings = (s, more = {}) => ({
+  ...state.settings,
+  voiceLanguage: state.settings.freeVoiceLanguage || "",
+  voiceCue: state.settings.freeCue === false ? "none" : "full",
+  voices: s?.voices || {},
+  ...more,
+});
+/** The names a chat's voices are cast for: the names listed for it, or the one the unnamed speech is shown under. */
+const castNames = (s) => (s.names?.length ? s.names : [s.leadName || s.name]);
+// What the listen buttons on screen would say, by the number each one carries.
+let sayItems = [];
+const sameLine = (a, b) => !!a && !!b && a.charId === b.charId && a.text === b.text;
+const sayLabel = (on) => (on ? "■" : "🔊");
+// A short label and a colon at the head of a paragraph, where the label reads as a name
+// (no sentence punctuation in it): "점원: 어서 오세요".
+const OTHERS_LINE = /^[^\s:：*(\[.,!?…~"'“”‘’。、！？][^:：\n*.,!?…~"'“”‘’()（）。、！？]{0,13}\s*[:：]\s+(?=\S)/;
+/**
+ * A speaker's part as it is said: their words only. In a chat with no names
+ * listed one voice reads everybody, so the name a paragraph opens with is not read.
+ */
+const lineOf = (s, name, text) => ({
+  charId: name,
+  speaker: name,
+  text: voice.spoken(
+    s.names?.length
+      ? text
+      : text
+          .split(/\n{2,}/)
+          .map((para) => para.replace(OTHERS_LINE, ""))
+          .join("\n\n"),
+  ),
+});
+/** A reply as what each speaker with a voice says aloud: [{charId, text, speaker}]. */
+const sayable = (s, texts) =>
+  speakerParts(s, texts.join("\n\n"))
+    .map((p) => lineOf(s, p.who.name, p.text))
+    .filter((item) => item.text && voice.voiceFor(voiceSettings(s), item.charId));
+
+function sayButton(s, who, text) {
+  if (!voiceOn() || !voice.voiceFor(voiceSettings(s), who.name)) return "";
+  const item = lineOf(s, who.name, text);
+  if (!item.text) return "";
+  const on = sameLine(voice.speaking(), item);
+  sayItems.push(item);
+  return ` <button class="say${on ? " on" : ""}" type="button" data-say="${sayItems.length - 1}" title="이 대사 듣기" aria-label="이 대사 듣기">${sayLabel(on)}</button>`;
+}
+
+function botHtml(s, texts, extra = "", thoughts = [], voiced = true) {
   const parts = speakerParts(s, texts.join("\n\n"));
   return parts
     .map(
       (p, i) =>
-        `<div class="part">${faceHtml(p.who.name)}<div class="col"><div class="who">${escapeHtml(p.who.name)}</div>` +
+        `<div class="part">${faceHtml(p.who.name)}<div class="col"><div class="who">${escapeHtml(p.who.name)}${voiced ? sayButton(s, p.who, p.text) : ""}</div>` +
         `${i ? "" : thoughtHtml(thoughts)}<div class="body">${p.text ? format(p.text) : ""}</div>` +
         `${i === parts.length - 1 ? extra : ""}</div></div>`,
     )
@@ -205,6 +268,9 @@ function renderChat() {
   $("app").classList.toggle("has-chat", !!s);
   $("composer").hidden = !s;
   $("btn-setup").hidden = !s;
+  $("btn-voices").hidden = !s || !voiceOn();
+  drawCastState();
+  sayItems = [];
   $("empty-key").hidden = !!state.settings.apiKey;
   if (!s) {
     $("chat-title").textContent = "";
@@ -231,6 +297,9 @@ function renderChat() {
     log.append(el);
   }
   log.scrollTop = log.scrollHeight;
+  // What came of finding this chat's voices stays in view until the next message.
+  const notice = notices.get(s.id);
+  if (notice) showError(notice.text, notice.kind);
   updateButtons();
 }
 
@@ -259,6 +328,8 @@ function renderSessions() {
     li.querySelector(".del").onclick = async (e) => {
       e.stopPropagation();
       if (state.busy || !confirm(`'${s.name}' 대화를 지울까요? 되돌릴 수 없습니다.`)) return;
+      casting.get(s.id)?.abort.abort();
+      if (state.current === s) voice.stopVoice();
       await removeSession(s.id);
       state.sessions = state.sessions.filter((x) => x !== s);
       if (state.current === s) state.current = null;
@@ -271,6 +342,7 @@ function renderSessions() {
 
 function openSession(s) {
   if (state.busy) return;
+  voice.stopVoice();
   state.current = s;
   $("app").classList.remove("menu");
   renderSessions();
@@ -278,9 +350,9 @@ function openSession(s) {
   $("input").focus();
 }
 
-function showError(text) {
+function showError(text, kind = "error") {
   const el = document.createElement("div");
-  el.className = "msg error";
+  el.className = `msg ${kind}`;
   el.textContent = text;
   $("log").append(el);
   $("log").scrollTop = $("log").scrollHeight;
@@ -292,6 +364,8 @@ async function send(text) {
   const s = state.current;
   if (!s || state.busy) return;
   if (!state.settings.apiKey) return openSettings();
+  voice.stopVoice();
+  notices.delete(s.id);
   if (text !== null) s.messages.push({ role: "user", content: withNote(s, text, s.messages.length) });
   state.busy = true;
   state.abort = new AbortController();
@@ -304,7 +378,7 @@ async function send(text) {
   let shown = "";
   let status = "생각하는 중…";
   const draw = () => {
-    live.innerHTML = botHtml(s, shown ? [shown] : [], `<div class="status">${status}</div>`, thought ? [thought] : []);
+    live.innerHTML = botHtml(s, shown ? [shown] : [], `<div class="status">${status}</div>`, thought ? [thought] : [], false);
     $("log").scrollTop = $("log").scrollHeight;
   };
   draw();
@@ -343,6 +417,8 @@ async function send(text) {
     state.sessions.sort((a, b) => b.updated - a.updated);
     renderSessions();
     renderChat();
+    // The new reply is said aloud as it arrives, each speaker in their own voice.
+    if (voiceOn() && state.settings.freeVoiceWhen === "auto") speakLast(s);
   } catch (err) {
     state.busy = false;
     await saveSession(s);
@@ -365,6 +441,182 @@ function dropNotesFrom(s, index) {
   for (const key of Object.keys(s.notes || {})) if (Number(key) >= index) delete s.notes[key];
 }
 
+// --- casting: a voice for each character, from the setup ------------------------
+
+// Chats whose voices are being found now: id → {abort, status, done}.
+const casting = new Map();
+// What came of it, by chat: id → {text, kind}.
+const notices = new Map();
+const LANGUAGE_NAMES = { ko: "한국어", ja: "일본어", en: "영어", zh: "중국어" };
+// What a voice says when it is tried out, by the language it speaks.
+const TRY_LINES = {
+  ko: "안녕하세요. 오늘은 어떤 이야기를 해 볼까요? 천천히 들려주세요.",
+  ja: "こんにちは。今日はどんなお話をしましょうか。ゆっくり聞かせてください。",
+  en: "Hello. What shall we talk about today? Take your time and tell me.",
+  zh: "你好。今天我们聊些什么呢？慢慢说给我听吧。",
+};
+
+function drawCastState() {
+  const busy = !!state.current && casting.has(state.current.id);
+  $("btn-voices").textContent = busy ? "🎙…" : "🎙";
+  $("btn-voices").title = busy ? "이 대화의 음성을 배정하는 중입니다" : "이 대화의 인물별 음성을 보고 고칩니다";
+  if ($("dlg-voices").open) drawVoices();
+}
+
+/**
+ * Finds voices for a chat's characters from its setup, or for `only` one of them
+ * (with `hint`, what the user asked for). Resolves when done, whatever came of it.
+ */
+function cast(s, { only = "", hint = "" } = {}) {
+  if (casting.has(s.id)) return casting.get(s.id).done;
+  const abort = new AbortController();
+  const entry = { abort, status: "음성 배정 중…" };
+  const others = Object.entries(s.voices || {}).filter(([name, v]) => name !== only && v?.id);
+  const avoided = only ? [...new Set([...(s.cast?.avoided?.[only] || []), ...(s.voices?.[only]?.id ? [s.voices[only].id] : [])])] : [];
+  entry.done = castVoices(state.settings, {
+    setup: s.scenario || "",
+    names: only ? [only] : castNames(s),
+    language: state.settings.freeVoiceLanguage || (only ? s.cast?.language || "" : ""),
+    hints: only && hint ? { [only]: hint } : {},
+    avoid: only ? { [only]: avoided } : {},
+    taken: only ? others.map(([, v]) => v.id) : [],
+    signal: abort.signal,
+    progress: (text) => {
+      entry.status = text;
+      if (casting.get(s.id) === entry) drawCastState();
+    },
+  })
+    .then(async (got) => {
+      // A character the user switched off stays off under a new voice.
+      for (const [name, v] of Object.entries(got.voices)) if (s.voices?.[name]?.off) v.off = true;
+      s.voices = { ...(s.voices || {}), ...got.voices };
+      s.cast = {
+        language: got.language,
+        at: Date.now(),
+        candidates: { ...(s.cast?.candidates || {}), ...got.candidates },
+        avoided: only ? { ...(s.cast?.avoided || {}), [only]: avoided } : {},
+      };
+      await saveSession(s);
+      return { ok: true, ...got };
+    })
+    .catch((err) => ({
+      ok: false,
+      stopped: abort.signal.aborted,
+      error: err instanceof TypeError ? "음성 서버에 연결하지 못했습니다. 네트워크를 확인해 주세요." : explain(err),
+    }))
+    .then((result) => {
+      casting.delete(s.id);
+      if (result.stopped) {
+        if (state.current === s) drawCastState();
+        return result;
+      }
+      const said = result.ok
+        ? [
+            Object.entries(result.voices).length ? `음성 배정: ${Object.entries(result.voices).map(([name, v]) => `${name} → ${v.name}`).join(", ")}` : "",
+            result.missed.length ? `맞는 음성을 찾지 못함: ${result.missed.join(", ")}` : "",
+          ]
+            .filter(Boolean)
+            .join(" · ")
+        : `음성 배정 실패: ${result.error}`;
+      // Kept for the chat, so it is there when the chat is opened and after the reply is drawn again.
+      notices.set(s.id, { text: said, kind: result.ok ? "note" : "error" });
+      if (state.current !== s) return result;
+      if ($("dlg-voices").open) $("cast-note").textContent = said;
+      if (!state.busy) renderChat();
+      else {
+        drawCastState();
+        showError(said, result.ok ? "note" : "error");
+      }
+      return result;
+    });
+  casting.set(s.id, entry);
+  drawCastState();
+  return entry.done;
+}
+
+let speakAsked = 0;
+/** Says the last reply of a chat, once its voices are there. */
+async function speakLast(s) {
+  // The reply this was asked for: only the latest asking speaks, and only while that reply is still the last.
+  const mine = ++speakAsked;
+  const end = s.messages.length;
+  await casting.get(s.id)?.done;
+  if (mine !== speakAsked || s.messages.length !== end || state.current !== s || state.busy || !voiceOn()) return;
+  const last = turns(s).at(-1);
+  if (last?.kind === "bot") voice.say(voiceSettings(s), sayable(s, last.texts));
+}
+
+/** The voices dialog: who speaks with what, and the ways to change it. */
+function drawVoices() {
+  const s = state.current;
+  if (!s) return;
+  const busy = casting.get(s.id);
+  const spoken = state.settings.freeVoiceLanguage || s.cast?.language || "";
+  $("cast-status").textContent = busy
+    ? busy.status
+    : !state.settings.xiKey
+      ? "설정에 ElevenLabs API 키를 넣어야 음성을 배정하고 들을 수 있습니다."
+      : s.cast
+        ? `이 대화의 인물은 ${LANGUAGE_NAMES[spoken] || "쓴 그대로의 언어"}로 말합니다. 음성은 설정 글을 읽고 ElevenLabs 라이브러리에서 고른 것입니다.`
+        : "아직 배정된 음성이 없습니다. 아래 버튼을 누르면 설정 글을 읽고 인물마다 어울리는 음성을 찾습니다.";
+  $("cast-all").disabled = !!busy || !state.settings.xiKey || !state.settings.apiKey;
+  $("cast-all").textContent = s.cast ? "전체 다시 배정" : "음성 배정하기";
+  const now = voice.speaking();
+  // What was typed into a block stays through a redraw.
+  const typed = new Map([...$("cast-list").querySelectorAll("input[data-act=hint], input[data-act=paste]")].map((el) => [`${el.closest("section").dataset.name}:${el.dataset.act}`, el.value]));
+  $("cast-list").innerHTML = castNames(s)
+    .map((name, i) => {
+      const v = s.voices?.[name];
+      const options = [...(v?.id && !(s.cast?.candidates?.[name] || []).some((c) => c.id === v.id) ? [v] : []), ...(s.cast?.candidates?.[name] || [])];
+      const hearing = !!v?.preview && now?.preview === v.preview;
+      const trying = !!now?.sample && now.charId === name;
+      const dis = busy ? " disabled" : "";
+      return (
+        `<section data-name="${i}"><div class="row"><b>${escapeHtml(name)}</b><span class="vname">${v?.id ? escapeHtml(v.name || v.id) : "음성 없음"}</span>` +
+        (v?.id
+          ? `<button type="button" data-act="hear" title="ElevenLabs에 있는 이 음성의 샘플을 듣습니다. 크레딧이 들지 않습니다."${v.preview ? "" : " disabled"}>${hearing ? "■" : "▶"} 샘플</button>` +
+            `<button type="button" data-act="try" title="지금 음성과 말투로 한 줄을 말해 봅니다. 읽은 글자만큼 크레딧이 듭니다."${state.settings.xiKey ? "" : " disabled"}>${trying ? "■" : "▶"} 대사</button>`
+          : "") +
+        `</div>` +
+        (v?.id ? `<small>${escapeHtml([v.about, v.why || v.note].filter(Boolean).join(" · "))}</small>` : "") +
+        (options.length > 1
+          ? `<label>후보에서 바꾸기<select data-act="swap"${dis}>${options.map((c) => `<option value="${escapeHtml(c.id)}"${c.id === v?.id ? " selected" : ""}>${escapeHtml(c.name)}${c.about ? ` (${escapeHtml(c.about)})` : ""}</option>`).join("")}</select></label>`
+          : "") +
+        (v?.id
+          ? `<label>말투 지시 (영어 한두 단어. 대사 앞에 붙습니다)<input type="text" data-act="style" maxlength="60" spellcheck="false" placeholder="soft, calm" value="${escapeHtml(v.style || "")}"></label>`
+          : "") +
+        `<div class="row"><input type="text" data-act="hint" maxlength="200" placeholder="바라는 느낌. 예: 더 낮고 차분하게, 언니 같은 목소리"><button type="button" data-act="again"${dis || (state.settings.xiKey && state.settings.apiKey ? "" : " disabled")}>다시 찾기</button></div>` +
+        `<div class="row"><input type="text" data-act="paste" autocomplete="off" spellcheck="false" placeholder="직접 넣기: 음성 ID나 라이브러리 링크"><button type="button" data-act="pick"${dis}>적용</button></div>` +
+        (v?.id ? `<label class="check"><input type="checkbox" data-act="off"${v.off ? " checked" : ""}> 이 인물은 음성 없이</label>` : "") +
+        `</section>`
+      );
+    })
+    .join("");
+  for (const el of $("cast-list").querySelectorAll("input[data-act=hint], input[data-act=paste]")) el.value = typed.get(`${el.closest("section").dataset.name}:${el.dataset.act}`) ?? "";
+}
+
+function openVoices() {
+  if (!state.current || $("dlg-voices").open) return;
+  $("cast-note").textContent = "";
+  $("cast-list").innerHTML = "";
+  drawVoices();
+  $("dlg-voices").showModal();
+}
+
+/** Gives a character a voice the user chose, keeping the cue and the note it was cast with. */
+async function setVoice(s, name, picked) {
+  const had = s.voices?.[name] || {};
+  (s.voices ??= {})[name] = { id: picked.id, name: picked.name, about: picked.about || "", preview: picked.preview || "", style: had.style || "", why: "", note: had.note || "", ...(had.off ? { off: true } : {}) };
+  const kept = (s.cast ??= { language: "", at: Date.now(), candidates: {}, avoided: {} }).candidates?.[name] || [];
+  // The voice left behind is not offered again by a later search.
+  if (had.id && had.id !== picked.id) (s.cast.avoided ??= {})[name] = [...new Set([...(s.cast.avoided[name] || []), had.id])];
+  (s.cast.candidates ??= {})[name] = kept.some((c) => c.id === picked.id) ? kept : [{ id: picked.id, name: picked.name, about: picked.about || "", preview: picked.preview || "" }, ...kept];
+  await saveSession(s);
+  voice.stopVoice();
+  drawVoices();
+  if (!state.busy) renderChat();
+}
+
 // --- dialogs -----------------------------------------------------------------
 
 function fillModels() {
@@ -374,6 +626,22 @@ function fillModels() {
   const list = ids.has(state.settings.model) ? models : [{ id: state.settings.model, name: state.settings.model }, ...models];
   sel.innerHTML = list.map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)} (${escapeHtml(m.id)})</option>`).join("");
   sel.value = state.settings.model;
+}
+
+function fillVoiceModels() {
+  const models = state.settings.voiceModels?.length ? state.settings.voiceModels : voice.VOICE_MODELS;
+  const now = state.settings.voiceModel || voice.DEFAULT_VOICE_MODEL;
+  const list = models.some((m) => m.id === now) ? models : [{ id: now, name: now }, ...models];
+  $("set-voice-model").innerHTML = list.map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)}</option>`).join("");
+  $("set-voice-model").value = now;
+}
+
+function fillTranslators() {
+  const models = state.settings.models?.length ? state.settings.models : DEFAULT_MODELS;
+  const now = state.settings.translationModel || "";
+  const list = !now || models.some((m) => m.id === now) ? models : [{ id: now, name: now }, ...models];
+  $("set-voice-translator").innerHTML = `<option value="">대화 모델과 같게</option>` + list.map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)}</option>`).join("");
+  $("set-voice-translator").value = now;
 }
 
 function openSettings() {
@@ -389,6 +657,18 @@ function openSettings() {
   $("set-base").value = state.settings.baseURL;
   $("set-models-note").textContent = "Claude Opus 5.6은 계정의 데이터 보존 기간이 30일이어야 쓸 수 있습니다.";
   fillModels();
+  $("set-xi-key").value = state.settings.xiKey || "";
+  $("set-xi-base").value = state.settings.xiBase || "";
+  $("set-voice-when").value = state.settings.freeVoiceWhen || "auto";
+  if (!$("set-voice-when").value) $("set-voice-when").value = "auto";
+  $("set-voice-lang").value = state.settings.freeVoiceLanguage || "";
+  $("set-voice-cue").checked = state.settings.freeCue !== false;
+  $("set-cast").checked = state.settings.freeCast !== false;
+  $("set-voice-note").textContent = "";
+  $("set-voice-forget-note").textContent = "";
+  $("set-voice-used").textContent = `이 브라우저가 이번 달에 읽으라고 보낸 글자: ${voice.sentThisMonth().toLocaleString()}자`;
+  fillVoiceModels();
+  fillTranslators();
   $("dlg-settings").showModal();
 }
 
@@ -432,6 +712,8 @@ async function createSession() {
   await saveSession(s);
   $("dlg-new").close();
   openSession(s);
+  // Voices are found while the first reply is being written.
+  if (voiceOn() && state.settings.freeCast !== false && state.settings.apiKey) cast(s);
   if ($("new-first").checked) send("(장면 시작. 설정에 적힌 상황에서 상대 쪽이 먼저 시작한다.)");
 }
 
@@ -454,6 +736,129 @@ $("new-scene-last").onclick = () => {
   $("new-create").disabled = !$("new-scene").value.trim();
 };
 $("btn-setup").onclick = openSetup;
+$("btn-voices").onclick = openVoices;
+$("dlg-voices").addEventListener("close", () => voice.stopVoice());
+$("cast-all").onclick = () => {
+  const s = state.current;
+  if (!s || casting.has(s.id)) return;
+  if (s.cast && !confirm("지금 배정된 음성을 모두 버리고 처음부터 다시 찾을까요?")) return;
+  $("cast-note").textContent = "";
+  cast(s);
+};
+
+const castTarget = (e) => {
+  const s = state.current;
+  const section = e.target.closest?.("section[data-name]");
+  const name = s && section ? castNames(s)[Number(section.dataset.name)] : undefined;
+  return name === undefined ? null : { s, section, name, v: s.voices?.[name] };
+};
+$("cast-list").addEventListener("click", async (e) => {
+  const act = e.target.closest?.("button[data-act]")?.dataset.act;
+  const at = act && castTarget(e);
+  if (!at) return;
+  const { s, section, name, v } = at;
+  $("cast-note").textContent = "";
+  if (act === "hear" && v?.preview) {
+    if (voice.speaking()?.preview === v.preview) voice.stopVoice();
+    else voice.hear(v.preview);
+  } else if (act === "try" && v?.id) {
+    if (voice.speaking()?.sample && voice.speaking().charId === name) return voice.stopVoice();
+    const spoken = state.settings.freeVoiceLanguage || s.cast?.language || "ko";
+    // The line is already in the language they speak: nothing to translate. Heard even when this character is switched off.
+    voice.say(voiceSettings(s, { voiceLanguage: "", voices: { ...s.voices, [name]: { ...v, off: false } } }), [{ charId: name, speaker: name, text: TRY_LINES[spoken] || TRY_LINES.ko, sample: true }]);
+  } else if (act === "again") {
+    cast(s, { only: name, hint: section.querySelector("[data-act=hint]").value.trim() });
+  } else if (act === "pick") {
+    const id = voice.voiceIdIn(section.querySelector("[data-act=paste]").value);
+    if (!id) return ($("cast-note").textContent = "음성 ID(영문과 숫자 20자)나 ElevenLabs 라이브러리의 음성 링크를 넣어 주세요.");
+    if (!state.settings.xiKey) return ($("cast-note").textContent = "설정에 ElevenLabs API 키를 넣어야 합니다.");
+    try {
+      const picked = await voice.voiceById(state.settings, id);
+      if (state.current !== s) return;
+      section.querySelector("[data-act=paste]").value = "";
+      await setVoice(s, name, picked);
+    } catch (err) {
+      $("cast-note").textContent = err?.message || String(err);
+    }
+  }
+});
+$("cast-list").addEventListener("change", async (e) => {
+  const act = e.target.dataset?.act;
+  const at = act && castTarget(e);
+  if (!at?.v) return;
+  const { s, name, v } = at;
+  if (act === "swap") {
+    const picked = (s.cast?.candidates?.[name] || []).find((c) => c.id === e.target.value);
+    if (picked) await setVoice(s, name, picked);
+  } else if (act === "style") {
+    v.style = e.target.value.replace(/[[\]<>]/g, "").replace(/\s+/g, " ").trim().slice(0, 60);
+    e.target.value = v.style;
+    await saveSession(s);
+    if (!state.busy) renderChat();
+  } else if (act === "off") {
+    v.off = e.target.checked;
+    await saveSession(s);
+    if (v.off) voice.stopVoice();
+    if (!state.busy) renderChat();
+  }
+});
+
+// A press on 🔊 says that part; a press while it is being said stops it.
+$("log").addEventListener("click", (e) => {
+  const button = e.target.closest?.("[data-say]");
+  const item = button && sayItems[Number(button.dataset.say)];
+  if (!item || !state.current) return;
+  if (sameLine(voice.speaking(), item)) voice.stopVoice();
+  else voice.say(voiceSettings(state.current), [item]);
+});
+voice.watchVoice(
+  (now) => {
+    for (const button of $("log").querySelectorAll("[data-say]")) {
+      const on = sameLine(now, sayItems[Number(button.dataset.say)]);
+      button.classList.toggle("on", on);
+      button.textContent = sayLabel(on);
+    }
+    // Only the buttons change, so what is being typed in the dialog is left alone.
+    const s = state.current;
+    if (!s || !$("dlg-voices").open) return;
+    for (const section of $("cast-list").querySelectorAll("section[data-name]")) {
+      const name = castNames(s)[Number(section.dataset.name)];
+      const v = s.voices?.[name];
+      const hear = section.querySelector("[data-act=hear]");
+      if (hear) hear.textContent = `${v?.preview && now?.preview === v.preview ? "■" : "▶"} 샘플`;
+      const tried = section.querySelector("[data-act=try]");
+      if (tried) tried.textContent = `${now?.sample && now.charId === name ? "■" : "▶"} 대사`;
+    }
+  },
+  (message) => {
+    if ($("dlg-voices").open) $("cast-note").textContent = message;
+    else showError(`음성: ${message}`);
+  },
+);
+
+$("set-voice-models").onclick = async () => {
+  const note = $("set-voice-note");
+  const xiKey = $("set-xi-key").value.trim();
+  if (!xiKey) return (note.textContent = "ElevenLabs 키를 먼저 넣어 주세요.");
+  note.textContent = "불러오는 중…";
+  try {
+    const account = { xiKey, xiBase: $("set-xi-base").value.trim() };
+    const models = await voice.listVoiceModels(account);
+    if (!models.length) throw new Error("말투 지시를 받는 음성 모델이 목록에 없습니다.");
+    state.settings.voiceModels = models;
+    state.settings.voiceModel = $("set-voice-model").value || state.settings.voiceModel;
+    fillVoiceModels();
+    const plan = await voice.subscription(account);
+    note.textContent = `음성 모델 ${models.length}개를 불러왔습니다. 키가 정상입니다.` + (plan ? ` 이번 기간 사용량: ${plan.used.toLocaleString()} / ${plan.limit.toLocaleString()} 크레딧${plan.tier ? ` (${plan.tier})` : ""}.` : "");
+  } catch (err) {
+    note.textContent = err?.message || String(err);
+  }
+};
+$("set-voice-forget").onclick = async () => {
+  const had = await voice.keptClips();
+  await voice.forgetClips();
+  $("set-voice-forget-note").textContent = `보관한 음성 ${had}개를 지웠습니다.`;
+};
 $("btn-settings").onclick = openSettings;
 $("btn-key").onclick = openSettings;
 $("set-cancel").onclick = () => $("dlg-settings").close();
@@ -482,8 +887,21 @@ $("set-save").onclick = () => {
     showThinking: $("set-thinking").checked,
     fallbacks: $("set-fallback").checked,
     baseURL: $("set-base").value.trim(),
+    xiKey: $("set-xi-key").value.trim(),
+    xiBase: $("set-xi-base").value.trim(),
+    voiceModel: $("set-voice-model").value || voice.DEFAULT_VOICE_MODEL,
+    translationModel: $("set-voice-translator").value,
+    freeVoiceWhen: $("set-voice-when").value || "auto",
+    freeVoiceLanguage: $("set-voice-lang").value,
+    freeCue: $("set-voice-cue").checked,
+    freeCast: $("set-cast").checked,
   });
   saveSettings();
+  if (!voiceOn()) {
+    // Switched off: what is being said stops, and so does any search for voices.
+    voice.stopVoice();
+    for (const entry of casting.values()) entry.abort.abort();
+  }
   $("dlg-settings").close();
   renderChat();
 };

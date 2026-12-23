@@ -1,6 +1,6 @@
 // Talks to the Claude API from the browser with the official SDK.
 
-import Anthropic from "../vendor/anthropic-sdk.js?v=34084fd313";
+import Anthropic from "../vendor/anthropic-sdk.js?v=a7976b2de3";
 
 export { Anthropic };
 
@@ -9,7 +9,7 @@ const MAX_TOKENS = 64000;
 // Model calls in one turn, whatever the server answers.
 const MAX_REQUESTS = 12;
 // Models that reject output_config.effort.
-const NO_EFFORT = /^claude-(haiku-4-5|sonnet-4-5|opus-4-1|opus-4-0|sonnet-4-0|3)/;
+export const NO_EFFORT = /^claude-(haiku-4-5|sonnet-4-5|opus-4-1|opus-4-0|sonnet-4-0|3)/;
 // Models that take the server-side refusal fallback.
 const FALLBACK_MODELS = /^claude-(fable-5-[12]|opus-5(-[56])?|sonnet-5-[56])$/;
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";

@@ -63,7 +63,7 @@ small { color: var(--muted); display: block; margin-top: 4px; }
 #chat-head button { flex: none; white-space: nowrap; }
 #chat-head { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--line); min-height: 56px; }
 #chat-head .titles { flex: 1; min-width: 0; }
-#chat-title { font-weight: 600; }
+#chat-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #chat-sub { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #btn-menu { display: none; }
 #log { flex: 1; overflow-y: auto; padding: 20px max(16px, calc(50% - 400px)); display: flex; flex-direction: column; gap: 14px; }
@@ -109,6 +109,10 @@ dialog details summary { cursor: pointer; color: var(--muted); font-size: 13px; 
   #side { position: fixed; inset: 0 30% 0 0; z-index: 5; transform: translateX(-105%); transition: transform .15s; }
   #app.menu #side { transform: none; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .45); }
   #btn-menu { display: block; }
+  /* Five buttons and a title on a phone: the face gives way, and the buttons sit closer. */
+  #chat-head { gap: 6px; padding: 10px; }
+  #chat-head button { padding-left: 8px; padding-right: 8px; }
+  #chat-face { display: none; }
   .msg.user { max-width: 92%; }
 }
 
@@ -127,3 +131,17 @@ dialog details summary { cursor: pointer; color: var(--muted); font-size: 13px; 
 #dlg-setup pre { white-space: pre-wrap; word-break: break-word; font: inherit; font-size: 13px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; max-height: 40vh; overflow-y: auto; margin: 6px 0; }
 #dlg-setup details pre { color: var(--muted); }
 #btn-setup { padding-left: 10px; padding-right: 10px; }
+
+/* voices */
+.msg.bot .who .say { border: 0; background: none; padding: 0 6px; font-size: 13px; line-height: 1; color: var(--muted); vertical-align: baseline; }
+.msg.bot .who .say.on { color: var(--accent); }
+#btn-voices { padding-left: 10px; padding-right: 10px; white-space: nowrap; }
+#cast-status { color: var(--muted); font-size: 13px; }
+#cast-list { display: flex; flex-direction: column; gap: 12px; max-height: 56vh; overflow-y: auto; }
+#cast-list:empty { display: none; }
+#cast-list section { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+#cast-list section > .row:first-child { flex-wrap: wrap; }
+#cast-list .vname { color: var(--accent); margin-right: auto; }
+#cast-list button { white-space: nowrap; flex: none; }
+#cast-list small { margin-top: 0; }
+#cast-note:empty { display: none; }
