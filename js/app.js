@@ -1,9 +1,10 @@
 // The page: sessions, the chat log, the dialogs.
 
-import { buildSystem, directorNote } from "./prompt.js?v=5489c41bbb";
-import { makeClient, listModels, runTurn, explain, DEFAULT_MODEL } from "./api.js?v=5489c41bbb";
-import * as voice from "./voice.js?v=5489c41bbb";
-import { castVoices } from "./cast.js?v=5489c41bbb";
+import { buildSystem, directorNote } from "./prompt.js?v=3db7a49f49";
+import { makeClient, listModels, runTurn, explain, DEFAULT_MODEL } from "./api.js?v=3db7a49f49";
+import * as voice from "./voice.js?v=3db7a49f49";
+import { castVoices } from "./cast.js?v=3db7a49f49";
+import * as sync from "./sync.js?v=3db7a49f49";
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = "barp.settings";
@@ -39,6 +40,12 @@ const state = {
     freeCast: true,
     freeActing: true,
     freeWide: false,
+    // Chats kept in step between devices: off until the user sets it up, device by device.
+    freeSync: false,
+    freeSyncRepo: "",
+    freeSyncToken: "",
+    freeSyncPass: "",
+    freeSyncBase: "",
     ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}"),
   },
   sessions: [],
@@ -63,7 +70,17 @@ const tx = async (mode, run) => {
     req.onerror = () => reject(req.error);
   });
 };
-const saveSession = (s) => tx("readwrite", (store) => store.put(s));
+const putSession = (s) => tx("readwrite", (store) => store.put(s));
+/** A chat as it was changed here just now: marked with the time, stored, and sent on to the user's other devices in a moment. */
+const saveSession = (s) => {
+  // Later than the version it was made from, even where that came from a device whose clock runs ahead.
+  s.edited = Math.max(Date.now(), editedAt(s) + 1);
+  const done = putSession(s);
+  syncSoon();
+  return done;
+};
+/** When a chat was last changed in any way, on whichever device. */
+const editedAt = (s) => Math.max(Number(s.edited) || 0, Number(s.updated) || 0);
 const removeSession = (id) => tx("readwrite", (store) => store.delete(id));
 const saveSettings = () => localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
 // Take in what another tab saved, so a later save here does not undo it.
@@ -265,8 +282,9 @@ function botHtml(s, texts, extra = "", thoughts = [], voiced = true) {
 
 function usageLine(u) {
   if (!u) return "";
-  const total = u.input + u.cacheRead + u.cacheWrite;
-  return `<div class="meta">입력 ${total.toLocaleString()} 토큰 (캐시에서 ${u.cacheRead.toLocaleString()}) · 출력 ${u.output.toLocaleString()} 토큰${u.model ? ` · ${escapeHtml(u.model)}` : ""}</div>`;
+  const n = (x) => Number(x) || 0;
+  const total = n(u.input) + n(u.cacheRead) + n(u.cacheWrite);
+  return `<div class="meta">입력 ${total.toLocaleString()} 토큰 (캐시에서 ${n(u.cacheRead).toLocaleString()}) · 출력 ${n(u.output).toLocaleString()} 토큰${u.model ? ` · ${escapeHtml(String(u.model))}` : ""}</div>`;
 }
 
 function renderChat() {
@@ -337,6 +355,7 @@ function renderSessions() {
       casting.get(s.id)?.abort.abort();
       if (state.current === s) voice.stopVoice();
       await removeSession(s.id);
+      syncForget(s.id);
       state.sessions = state.sessions.filter((x) => x !== s);
       if (state.current === s) state.current = null;
       renderSessions();
@@ -685,6 +704,12 @@ function openSettings() {
   $("set-voice-wide").checked = state.settings.freeWide === true;
   $("set-voice-note").textContent = "";
   $("set-voice-forget-note").textContent = "";
+  $("set-sync").checked = state.settings.freeSync === true;
+  $("set-sync-repo").value = state.settings.freeSyncRepo || "";
+  $("set-sync-token").value = state.settings.freeSyncToken || "";
+  $("set-sync-pass").value = state.settings.freeSyncPass || "";
+  $("set-sync-base").value = state.settings.freeSyncBase || "";
+  $("set-sync-note").textContent = state.settings.freeSync === true ? syncLacks() || $("data-status").textContent : "";
   $("set-voice-used").textContent = `이 브라우저가 이번 달에 읽으라고 보낸 글자: ${voice.sentThisMonth().toLocaleString()}자`;
   fillVoiceModels();
   fillTranslators();
@@ -917,8 +942,22 @@ const isText = (x) => typeof x === "string";
 function readChat(raw) {
   if (!raw || typeof raw !== "object" || !isText(raw.id) || !/^[\w-]{8,64}$/.test(raw.id)) return null;
   if (!Array.isArray(raw.messages) || !isText(raw.system) || !isText(raw.scenario)) return null;
-  const messages = raw.messages.filter((m) => m && (m.role === "user" || m.role === "assistant") && (isText(m.content) || Array.isArray(m.content)));
+  // A block of a reply is kept as it came, since the model is sent it back unchanged; what the page draws of it must be text.
+  const block = (b) => b && typeof b === "object" && isText(b.type) && (b.type !== "text" || isText(b.text)) && (b.type !== "thinking" || b.thinking === undefined || isText(b.thinking));
+  const messages = raw.messages.filter((m) => m && (m.role === "user" || m.role === "assistant") && (isText(m.content) || (Array.isArray(m.content) && m.content.every(block))));
   if (messages.length !== raw.messages.length) return null;
+  const word = (x, max = 40) => (isText(x) ? x.slice(0, max) : undefined);
+  const optsOf = (o) => {
+    const out = {};
+    for (const key of ["length", "tone"]) if (word(o?.[key]) !== undefined) out[key] = word(o[key]);
+    return out;
+  };
+  const byIndex = (from, each) => {
+    const out = {};
+    for (const [at, v] of Object.entries(from && typeof from === "object" && !Array.isArray(from) ? from : {})) if (/^\d{1,6}$/.test(at) && v && typeof v === "object") out[at] = each(v);
+    return out;
+  };
+  const count = (x) => (Number.isFinite(x) && x >= 0 ? x : 0);
   const names = (Array.isArray(raw.names) ? raw.names : []).filter(isText).map((n) => n.slice(0, 24)).slice(0, 12);
   const plain = (x) => (x && typeof x === "object" && !Array.isArray(x) ? x : {});
   // A voice is kept only with a library id, and its sample only at a web address.
@@ -944,13 +983,21 @@ function readChat(raw) {
     name: isText(raw.name) && raw.name ? raw.name.slice(0, 200) : "가져온 대화",
     names,
     scenario: raw.scenario,
-    opts: plain(raw.opts),
+    opts: optsOf(raw.opts),
     system: raw.system,
     messages,
-    notes: plain(raw.notes),
-    usage: plain(raw.usage),
+    notes: byIndex(raw.notes, optsOf),
+    usage: byIndex(raw.usage, (u) => ({
+      input: count(u.input),
+      output: count(u.output),
+      cacheRead: count(u.cacheRead),
+      cacheWrite: count(u.cacheWrite),
+      ...(word(u.note, 400) ? { note: word(u.note, 400) } : {}),
+      ...(word(u.model, 80) ? { model: word(u.model, 80) } : {}),
+    })),
     created: number(raw.created, Date.now()),
     updated: number(raw.updated, Date.now()),
+    edited: number(raw.edited, number(raw.updated, Date.now())),
     ...(Object.keys(voices).length ? { voices } : {}),
     ...(raw.cast && typeof raw.cast === "object"
       ? {
@@ -984,7 +1031,7 @@ async function importChats(file) {
       continue;
     }
     const at = state.sessions.findIndex((s) => s.id === chat.id);
-    if (at >= 0 && state.sessions[at].updated >= chat.updated) {
+    if (at >= 0 && editedAt(state.sessions[at]) >= editedAt(chat)) {
       count.kept++;
       continue;
     }
@@ -993,7 +1040,8 @@ async function importChats(file) {
       count.kept++;
       continue;
     }
-    await saveSession(chat);
+    await putSession(chat);
+    syncRevive(chat.id);
     if (at >= 0) {
       const open = state.current === state.sessions[at];
       state.sessions[at] = chat;
@@ -1008,6 +1056,7 @@ async function importChats(file) {
   voice.stopVoice();
   renderSessions();
   renderChat();
+  syncSoon(300);
   return count;
 }
 
@@ -1029,6 +1078,289 @@ $("set-import-file").onchange = async (e) => {
     $("set-move-note").textContent = err?.message || String(err);
   }
 };
+
+// --- keeping chats in step between devices --------------------------------------
+// With it switched on, every chat is sealed here and kept in the user's own private
+// GitHub repository (js/sync.js), and taken from there when the page is opened. Of
+// two versions of one chat the later edited one stays, whole.
+
+const SYNC_STATE = "test.sync";
+const syncOn = () => state.settings.freeSync === true && !!sync.repoIn(state.settings.freeSyncRepo) && !!state.settings.freeSyncToken && !!state.settings.freeSyncPass;
+/** What this browser knows of the repository: which version of each chat it last saw there, and deletions still to be told. */
+function syncState() {
+  const repo = sync.repoIn(state.settings.freeSyncRepo);
+  let st = {};
+  try {
+    st = JSON.parse(localStorage.getItem(SYNC_STATE) || "{}") || {};
+  } catch {
+    // Unreadable: begun again.
+  }
+  if (st.repo !== repo) return { repo, seen: Object.create(null) };
+  return { repo, seen: Object.assign(Object.create(null), st.seen && typeof st.seen === "object" ? st.seen : {}) };
+}
+const keepSyncState = (st) => localStorage.setItem(SYNC_STATE, JSON.stringify(st));
+// Ids waiting to be told: chats deleted here ("gone"), and chats brought back from a file ("back").
+// Each is read afresh whenever it is needed, and changed one id at a time.
+const syncList = (kind) => {
+  try {
+    const list = JSON.parse(localStorage.getItem(`${SYNC_STATE}.${kind}`) || "[]");
+    return Array.isArray(list) ? list.filter(isText) : [];
+  } catch {
+    return [];
+  }
+};
+const syncListSet = (kind, id, on) => localStorage.setItem(`${SYNC_STATE}.${kind}`, JSON.stringify([...syncList(kind).filter((x) => x !== id), ...(on ? [id] : [])]));
+/** A chat brought back from a file is wanted, even where it was deleted before. */
+function syncRevive(id) {
+  if (!syncOn()) return;
+  syncListSet("gone", id, false);
+  syncListSet("back", id, true);
+}
+
+const sync_ = { running: null, again: false, timer: 0, last: 0, key: null, keyOf: "", verified: "", conflicts: 0 };
+const clock = () => new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" });
+function syncSay(text) {
+  $("data-status").textContent = text;
+  if ($("dlg-settings").open) $("set-sync-note").textContent = text;
+}
+
+/** A sync in a moment: called on every change, so a burst of them makes one. */
+function syncSoon(ms = 1500) {
+  if (!syncOn()) return;
+  clearTimeout(sync_.timer);
+  sync_.timer = setTimeout(syncNow, ms);
+}
+
+/** A chat deleted here is to be deleted on the other devices too. */
+function syncForget(id) {
+  if (!syncOn()) return;
+  syncListSet("back", id, false);
+  syncListSet("gone", id, true);
+  syncSoon(300);
+}
+
+function syncNow() {
+  if (!syncOn()) return Promise.resolve(null);
+  if (sync_.running) {
+    sync_.again = true;
+    return sync_.running;
+  }
+  clearTimeout(sync_.timer);
+  syncSay("기기 사이 맞추는 중…");
+  sync_.running = syncOnce()
+    .then((c) => {
+      sync_.last = Date.now();
+      sync_.conflicts = 0;
+      const did = [c.got && `받음 ${c.got}`, c.sent && `올림 ${c.sent}`, c.removed && `지움 ${c.removed}`, c.copies && `겹쳐서 사본으로 남김 ${c.copies}`, c.bad && `읽지 못한 파일 ${c.bad}`].filter(Boolean).join(", ");
+      syncSay(`기기 사이 맞춤 ${clock()}${did ? ` · ${did}` : ""}`);
+      return c;
+    })
+    .catch((err) => {
+      // Another device wrote in between: looked at again from the start, a few times at most.
+      if (err?.kind === "conflict" && sync_.conflicts++ < 3) sync_.again = true;
+      else if (err?.kind === "net") sync_.timer = setTimeout(syncNow, 60000);
+      syncSay(`기기 사이 맞추기 실패: ${err?.message || String(err)}`);
+      return null;
+    })
+    .finally(() => {
+      sync_.running = null;
+      if (sync_.again) {
+        sync_.again = false;
+        syncSoon(700);
+      }
+    });
+  return sync_.running;
+}
+
+async function syncOnce() {
+  const repo = sync.repoIn(state.settings.freeSyncRepo);
+  const hub = sync.remote({ base: state.settings.freeSyncBase, repo, token: state.settings.freeSyncToken });
+  const tag = `${repo}\n${state.settings.freeSyncPass}`;
+  if (sync_.keyOf !== tag) {
+    sync_.key = await sync.keyFor(state.settings.freeSyncPass, repo);
+    sync_.keyOf = tag;
+  }
+  const key = sync_.key;
+  const count = { got: 0, sent: 0, removed: 0, copies: 0, bad: 0 };
+  if (!(await hub.check()).private) throw new sync.SyncError("저장소가 공개로 돼 있습니다. GitHub에서 비공개(Private)로 바꾼 뒤 다시 맞춰 주세요.", "repo");
+  const root = await hub.list("");
+  // The passphrase is tried on a note sealed with it, before anything is taken or sent.
+  if (root.has("key.bin")) {
+    if (sync_.verified !== tag) await sync.unseal(key, await hub.read("key.bin"));
+  } else {
+    await hub.write("key.bin", await sync.seal(key, { app: MOVE_APP, made: Date.now() }));
+  }
+  sync_.verified = tag;
+  const files = root.get("chats")?.dir ? await hub.list("chats") : new Map();
+  const dead = root.get("gone")?.dir ? await hub.list("gone") : new Map();
+  const st = syncState();
+  const shaOf = (id) => files.get(`${id}.bin`)?.sha || "";
+  const inUse = (s) => casting.has(s.id) || (state.busy && state.current === s);
+  let redraw = false;
+
+  const isGone = (id) => syncList("gone").includes(id);
+  // Deleted here: marked as gone there with the time, and its file taken away.
+  for (const id of syncList("gone")) {
+    if (state.sessions.some((x) => x.id === id)) {
+      // Here again since (brought back from a file): no longer a deletion.
+      syncListSet("gone", id, false);
+      continue;
+    }
+    if (!dead.has(id)) {
+      const sha = await hub.write(`gone/${id}`, enc1(String(Date.now())));
+      dead.set(id, { sha, dir: false });
+    }
+    if (shaOf(id)) {
+      await hub.remove(`chats/${id}.bin`, shaOf(id));
+      files.delete(`${id}.bin`);
+    }
+    delete st.seen[id];
+    keepSyncState(st);
+    syncListSet("gone", id, false);
+  }
+  // Deleted on another device: deleted here, unless it was changed here after that, or brought back from a file.
+  for (const [id, mark] of [...dead]) {
+    const s = state.sessions.find((x) => x.id === id);
+    if (!s) {
+      delete st.seen[id];
+      continue;
+    }
+    if (inUse(s)) continue;
+    const when = syncList("back").includes(id) ? 0 : Number(new TextDecoder().decode(await hub.read(`gone/${id}`))) || Infinity;
+    if (editedAt(s) > when) {
+      // It lives again: the mark is taken away, and the chat is sent below.
+      await hub.remove(`gone/${id}`, mark.sha);
+      dead.delete(id);
+      delete st.seen[id];
+      syncListSet("back", id, false);
+      continue;
+    }
+    delete st.seen[id];
+    await removeSession(id);
+    state.sessions = state.sessions.filter((x) => x !== s);
+    if (state.current === s) {
+      state.current = null;
+      voice.stopVoice();
+    }
+    count.removed++;
+    redraw = true;
+  }
+  // Changed on another device: taken, where it is the later one.
+  const held = new Set();
+  for (const [file, { sha, dir }] of files) {
+    const id = file.replace(/\.bin$/, "");
+    if (dir || !file.endsWith(".bin") || dead.has(id) || isGone(id) || st.seen[id]?.sha === sha) continue;
+    // A file this key did not seal, or that holds no chat, is passed over: the rest still goes on.
+    const chat = readChat(
+      await sync.unseal(key, await hub.read(`chats/${file}`)).catch((err) => {
+        if (err?.kind !== "pass" && !(err instanceof SyntaxError)) throw err;
+        return null;
+      }),
+    );
+    if (!chat || chat.id !== id) {
+      count.bad++;
+      continue;
+    }
+    if (isGone(id)) continue;
+    const mine = state.sessions.find((x) => x.id === id);
+    if (mine && inUse(mine)) {
+      // Not while it is being written to here: next time.
+      held.add(id);
+      continue;
+    }
+    // Changed here as well since the two were last the same: the later one stays under the chat's name,
+    // and the other is kept beside it as a chat of its own, so that nothing written is lost.
+    // Where this browser has no record of the two ever being the same (a chat that first came by file), they have
+    // parted if neither is the other with more said after it.
+    const had = st.seen[id];
+    const theirSaid = chat.messages.map((m) => JSON.stringify(m));
+    const mySaid = mine ? mine.messages.map((m) => JSON.stringify(m)) : [];
+    const grewFrom = (longer, shorter) => shorter.length <= longer.length && shorter.every((m, i) => m === longer[i]);
+    const parted = !!mine && editedAt(chat) !== editedAt(mine) && (had ? editedAt(mine) > had.edited : !grewFrom(theirSaid, mySaid) && !grewFrom(mySaid, theirSaid));
+    if (parted) {
+      const loser = editedAt(chat) > editedAt(mine) ? mine : chat;
+      const copy = { ...loser, id: crypto.randomUUID(), name: `${loser.name} (겹친 사본)`.slice(0, 200) };
+      await putSession(copy);
+      state.sessions.push(copy);
+      count.copies++;
+      redraw = true;
+    }
+    // Which stays: the later one; and with no record, where one only has more said than the other, that one,
+    // whatever the two clocks say.
+    const theirs = !mine || (!had && !parted && theirSaid.length !== mySaid.length ? theirSaid.length > mySaid.length : editedAt(chat) > editedAt(mine));
+    if (!theirs && editedAt(mine) < editedAt(chat)) {
+      // Mine stays though its time is the earlier: marked later, so that it is sent.
+      mine.edited = editedAt(chat) + 1;
+      await putSession(mine);
+    }
+    if (theirs) {
+      if (mine && editedAt(chat) <= editedAt(mine)) chat.edited = editedAt(mine) + 1;
+      await putSession(chat);
+      if (mine) {
+        const at = state.sessions.indexOf(mine);
+        if (at >= 0) state.sessions[at] = chat;
+        else state.sessions.push(chat);
+        if (state.current === mine) {
+          state.current = chat;
+          voice.stopVoice();
+        }
+      } else state.sessions.push(chat);
+      count.got++;
+      redraw = true;
+    }
+    // Written down at once: a run that fails further on must not find these two parted a second time.
+    st.seen[id] = { sha, edited: editedAt(chat) };
+    keepSyncState(st);
+  }
+  // Changed here: sent.
+  for (const s of [...state.sessions]) {
+    const had = st.seen[s.id];
+    if (dead.has(s.id) || held.has(s.id) || inUse(s) || isGone(s.id) || !state.sessions.includes(s)) continue;
+    if (had && had.sha === shaOf(s.id) && shaOf(s.id) && editedAt(s) <= had.edited) continue;
+    const stamp = editedAt(s);
+    const sha = await hub.write(`chats/${s.id}.bin`, await sync.seal(key, s), shaOf(s.id) || undefined);
+    st.seen[s.id] = { sha, edited: stamp };
+    files.set(`${s.id}.bin`, { sha, dir: false });
+    count.sent++;
+    keepSyncState(st);
+  }
+  keepSyncState(st);
+  if (redraw) {
+    state.sessions.sort((a, b) => b.updated - a.updated);
+    renderSessions();
+    if (!state.busy) renderChat();
+  }
+  return count;
+}
+const enc1 = (text) => new TextEncoder().encode(text);
+
+document.addEventListener("visibilitychange", () => {
+  // Back at this tab after a while: another device may have written since.
+  if (document.visibilityState === "visible" && Date.now() - sync_.last > 30000) syncNow();
+});
+$("set-sync-now").onclick = async () => {
+  takeSyncFields();
+  saveSettings();
+  if (!syncOn()) return ($("set-sync-note").textContent = syncLacks());
+  await syncNow();
+};
+function takeSyncFields() {
+  Object.assign(state.settings, {
+    freeSync: $("set-sync").checked,
+    freeSyncRepo: sync.repoIn($("set-sync-repo").value) || $("set-sync-repo").value.trim(),
+    freeSyncToken: $("set-sync-token").value.trim(),
+    freeSyncPass: $("set-sync-pass").value,
+    freeSyncBase: $("set-sync-base").value.trim(),
+  });
+}
+/** What is still missing before chats can be kept in step, in words. */
+function syncLacks() {
+  if (state.settings.freeSync !== true) return "\"이 기기에서 자동으로 이어 가기\"가 꺼져 있습니다.";
+  if (!sync.repoIn(state.settings.freeSyncRepo)) return "저장소를 아이디/저장소이름 꼴로 넣어 주세요. 예: myname/my-chats";
+  if (!state.settings.freeSyncToken) return "GitHub 토큰을 넣어 주세요.";
+  if (!state.settings.freeSyncPass) return "암호를 넣어 주세요. 다른 기기에서도 같은 암호를 씁니다.";
+  return "";
+}
 $("btn-settings").onclick = openSettings;
 $("btn-key").onclick = openSettings;
 $("set-cancel").onclick = () => $("dlg-settings").close();
@@ -1068,7 +1400,10 @@ $("set-save").onclick = () => {
     freeActing: $("set-voice-acting").checked,
     freeWide: $("set-voice-wide").checked,
   });
+  takeSyncFields();
   saveSettings();
+  if (syncOn()) syncNow();
+  else $("data-status").textContent = state.settings.freeSync === true ? `기기 사이 맞추기: ${syncLacks()}` : "직접 쓴 설정으로 대화합니다";
   if (!voiceOn()) {
     // Switched off: what is being said stops, and so does any search for voices.
     voice.stopVoice();
@@ -1150,5 +1485,6 @@ async function start() {
   renderSessions();
   renderChat();
   $("data-status").textContent = "직접 쓴 설정으로 대화합니다";
+  syncNow();
 }
 start();

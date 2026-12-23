@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>test</title>
-  <link rel="stylesheet" href="css/style.css?v=5489c41bbb">
+  <link rel="stylesheet" href="css/style.css?v=3db7a49f49">
 </head>
 <body>
 <div id="app">
@@ -160,8 +160,34 @@
       <input id="set-import-file" type="file" accept=".json,application/json" hidden>
     </div>
     <small id="set-move-note">대화는 이 브라우저에만 저장됩니다. 다른 기기에서 이어 가려면 여기서 파일로 내보내고, 그 기기에서 가져오세요. 파일에는 모든 대화와 배정한 음성이 들어가고, API 키와 설정은 들어가지 않습니다. 가져올 때 같은 대화가 있으면 더 나중에 고친 쪽이 남습니다.</small>
+    <label class="check"><input id="set-sync" type="checkbox"> 이 기기에서 자동으로 이어 가기</label>
+    <small>켜 두면 대화가 바뀔 때마다 암호로 잠근 채 내 GitHub 비공개 저장소에 올리고, 페이지를 열 때 받아 옵니다. 저장소에는 읽을 수 없는 암호문만 남습니다. 같은 대화를 두 기기에서 따로 고쳤으면 더 나중에 고친 쪽이 그 이름으로 남고, 다른 쪽은 "(겹친 사본)"이라는 대화로 따로 남습니다. 이 칸은 기기마다 따로 켭니다. 꺼 둔 동안 지운 대화는 다른 기기에서 지워지지 않습니다.</small>
+    <label>저장소 (아이디/저장소이름)
+      <input id="set-sync-repo" type="text" autocomplete="off" spellcheck="false" placeholder="myname/my-chats">
+    </label>
+    <label>GitHub 토큰 (이 저장소만 쓰는 것)
+      <input id="set-sync-token" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…">
+    </label>
+    <label>암호 (모든 기기에서 같은 것. 잊으면 저장소의 대화를 열 수 없습니다)
+      <input id="set-sync-pass" type="password" autocomplete="off" spellcheck="false">
+    </label>
+    <div class="row">
+      <button id="set-sync-now" type="button">지금 맞추기</button>
+      <small id="set-sync-note"></small>
+    </div>
+    <details>
+      <summary>처음 한 번 준비하는 법</summary>
+      <small>1. GitHub에서 새 저장소를 만듭니다. Private로 하고 "Add a README"를 켭니다. 이름은 아무것이나 됩니다.<br>
+      2. GitHub의 Settings → Developer settings → Personal access tokens → Fine-grained tokens에서 새 토큰을 만듭니다. Repository access는 "Only select repositories"로 방금 만든 저장소 하나만, Permissions의 Contents를 "Read and write"로 합니다.<br>
+      3. 위 칸에 저장소와 토큰을 넣고, 암호를 하나 정해 넣은 뒤 "지금 맞추기"를 누릅니다.<br>
+      4. 다른 기기에서도 같은 저장소, 토큰(또는 같은 조건의 새 토큰), 같은 암호를 넣고 켭니다.<br>
+      토큰과 암호는 이 브라우저에만 저장되고, 토큰은 GitHub에만 보냅니다. 암호는 어디에도 보내지 않습니다.</small>
+    </details>
     <details>
       <summary>고급</summary>
+      <label>GitHub API 주소 (비우면 기본값)
+        <input id="set-sync-base" type="url" placeholder="https://api.github.com">
+      </label>
       <label>API 주소 (비우면 기본값)
         <input id="set-base" type="url" placeholder="https://api.anthropic.com">
       </label>
@@ -216,6 +242,6 @@
   </form>
 </dialog>
 
-<script type="module" src="js/app.js?v=5489c41bbb"></script>
+<script type="module" src="js/app.js?v=3db7a49f49"></script>
 </body>
 </html>
