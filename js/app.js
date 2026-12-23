@@ -1,15 +1,15 @@
 // The page: sessions, the chat log, the dialogs.
 
-import { buildSystem, directorNote, sheetText, loreNow } from "./prompt.js?v=2d81c57f5a";
-import { makeClient, listModels, runTurn, askOnce, explain, DEFAULT_MODEL } from "./api.js?v=2d81c57f5a";
-import * as voice from "./voice.js?v=2d81c57f5a";
-import { castVoices } from "./cast.js?v=2d81c57f5a";
-import * as gemini from "./gemini.js?v=2d81c57f5a";
-import * as picture from "./picture.js?v=2d81c57f5a";
-import * as imagegen from "./imagegen.js?v=2d81c57f5a";
-import * as sync from "./sync.js?v=2d81c57f5a";
-import * as charx from "./charx.js?v=2d81c57f5a";
-import { dress, bare, pictureList, placeFrame } from "./cardview.js?v=2d81c57f5a";
+import { buildSystem, directorNote, sheetText, loreNow } from "./prompt.js?v=e50403d105";
+import { makeClient, listModels, runTurn, askOnce, explain, DEFAULT_MODEL } from "./api.js?v=e50403d105";
+import * as voice from "./voice.js?v=e50403d105";
+import { castVoices } from "./cast.js?v=e50403d105";
+import * as gemini from "./gemini.js?v=e50403d105";
+import * as picture from "./picture.js?v=e50403d105";
+import * as imagegen from "./imagegen.js?v=e50403d105";
+import * as sync from "./sync.js?v=e50403d105";
+import * as charx from "./charx.js?v=e50403d105";
+import { dress, bare, pictureList, placeFrame } from "./cardview.js?v=e50403d105";
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = "barp.settings";
@@ -186,7 +186,18 @@ let atEnd = true;
 const stayDown = () => {
   if (atEnd) $("log").scrollTop = $("log").scrollHeight;
 };
-$("log").addEventListener("scroll", () => (atEnd = $("log").scrollHeight - $("log").scrollTop - $("log").clientHeight < 80), { passive: true });
+let wasAt = 0;
+$("log").addEventListener(
+  "scroll",
+  () => {
+    const log = $("log");
+    // Growing longer is not a move by the user; going up is.
+    if (log.scrollHeight - log.scrollTop - log.clientHeight < 80) atEnd = true;
+    else if (log.scrollTop < wasAt - 2) atEnd = false;
+    wasAt = log.scrollTop;
+  },
+  { passive: true },
+);
 $("log").addEventListener("load", stayDown, true);
 
 function thoughtHtml(thoughts) {
@@ -428,8 +439,11 @@ function renderChat() {
     log.append(el);
   }
   log.scrollTop = log.scrollHeight;
-  atEnd = true;
-  fillPictures($("main")).then(() => (log.scrollTop = log.scrollHeight));
+  // A card's first line is read from its beginning.
+  atEnd = !atGreeting(s);
+  if (!atEnd) log.scrollTop = 0;
+  wasAt = log.scrollTop;
+  fillPictures($("main")).then(stayDown);
   fillCard(s, log);
   // What came of finding this chat's voices stays in view until the next message.
   const notice = notices.get(s.id);

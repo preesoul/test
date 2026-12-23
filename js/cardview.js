@@ -6,7 +6,7 @@
 // a frame that may not run scripts, send forms, open pages or load anything from
 // outside; it can only be looked at.
 
-import { plainName, ICON } from "./charx.js?v=2d81c57f5a";
+import { plainName, ICON } from "./charx.js?v=e50403d105";
 
 // --- finding a picture by the name a reply gives it ---------------------------------
 
