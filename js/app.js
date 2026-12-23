@@ -1,13 +1,13 @@
 // The page: sessions, the chat log, the dialogs.
 
-import { buildSystem, directorNote, sheetText } from "./prompt.js?v=fbc5ac2681";
-import { makeClient, listModels, runTurn, askOnce, explain, DEFAULT_MODEL } from "./api.js?v=fbc5ac2681";
-import * as voice from "./voice.js?v=fbc5ac2681";
-import { castVoices } from "./cast.js?v=fbc5ac2681";
-import * as gemini from "./gemini.js?v=fbc5ac2681";
-import * as picture from "./picture.js?v=fbc5ac2681";
-import * as imagegen from "./imagegen.js?v=fbc5ac2681";
-import * as sync from "./sync.js?v=fbc5ac2681";
+import { buildSystem, directorNote, sheetText } from "./prompt.js?v=73f68fe909";
+import { makeClient, listModels, runTurn, askOnce, explain, DEFAULT_MODEL } from "./api.js?v=73f68fe909";
+import * as voice from "./voice.js?v=73f68fe909";
+import { castVoices } from "./cast.js?v=73f68fe909";
+import * as gemini from "./gemini.js?v=73f68fe909";
+import * as picture from "./picture.js?v=73f68fe909";
+import * as imagegen from "./imagegen.js?v=73f68fe909";
+import * as sync from "./sync.js?v=73f68fe909";
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = "barp.settings";
@@ -153,7 +153,10 @@ function withNote(s, text, index) {
   const now = { length: state.settings.length, tone: state.settings.tone };
   delete s.notes?.[index];
   // The setup was rewritten before this message: it says so, once, so the chat so far does not outweigh the new text.
-  const note = directorNote(appliedOpts(s), now, s.revise === index);
+  // It rides on whatever is said next, wherever that falls: after an undo that is an earlier place than it was at the save.
+  const revised = Number.isInteger(s.revise) && index <= s.revise;
+  if (revised) s.revise = index;
+  const note = directorNote(appliedOpts(s), now, revised);
   if (!note) return text;
   (s.notes ??= {})[index] = now;
   return `${text}\n\n${note}`;
@@ -751,6 +754,7 @@ function openSettings() {
   openImageSettings();
   $("set-sync").checked = state.settings.freeSync === true;
   $("set-sync-repo").value = state.settings.freeSyncRepo || "";
+  drawSyncHelp();
   $("set-sync-token").value = state.settings.freeSyncToken || "";
   $("set-sync-pass").value = state.settings.freeSyncPass || "";
   $("set-sync-base").value = state.settings.freeSyncBase || "";
@@ -787,7 +791,7 @@ async function createSession() {
     mode: "free",
     // Speech with no name on it is shown under this name.
     leadName: names[0] || "상대",
-    name: $("new-title").value.trim() || names.join(", ") || setup.replace(/\s+/g, " ").slice(0, 24),
+    name: $("new-title").value.trim() || names.join(", ") || setup.replace(/\s+/g, " ").slice(0, 24).trim(),
     names,
     scenario: setup,
     opts,
@@ -845,7 +849,7 @@ function cleanSheet(raw) {
 // The same notes read the same whatever order the cards were written in.
 const sheetKey = (sheet) => JSON.stringify(sheet, (k, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : v));
 /** The setup with its notes, for what reads a chat's setup besides the chat itself: casting voices, drawing. */
-const fullSetup = (s) => [s.scenario || "", sheetText(s.sheet, castNames(s))].filter(Boolean).join("\n\n");
+const fullSetup = (s) => [s.scenario || "", sheetText(s.sheet, s.names || [])].filter(Boolean).join("\n\n");
 
 // What the dialog holds of the cards, by name: a card stays while its name is off the list, and comes back with it.
 let setupCards = new Map();
@@ -917,7 +921,7 @@ function openSetup() {
 // What the model is given: the setup text, the names and the notes. The title is not part of it.
 const briefChanged = (s) =>
   readNames($("setup-names").value).join("\n") !== (s.names || []).join("\n") || $("setup-scene").value.trim() !== (s.scenario || "").trim() || sheetKey(readSheet()) !== sheetKey(cleanSheet(s.sheet));
-const setupChanged = (s) => $("setup-title").value.trim() !== (s.name || "") || briefChanged(s);
+const setupChanged = (s) => $("setup-title").value.trim() !== (s.name || "").trim() || briefChanged(s);
 
 async function saveSetup() {
   const s = state.current;
@@ -933,7 +937,8 @@ async function saveSetup() {
   const added = names.filter((n) => !(s.names || []).includes(n));
   const sheet = readSheet();
   // The next thing the user says carries a word that the setup changed, so the chat so far does not outweigh it.
-  if (briefChanged(s) && s.messages.length) s.revise = s.messages.at(-1).role === "user" ? s.messages.length - 1 : s.messages.length;
+  if (briefChanged(s) && s.messages.length) s.revise = s.messages.length;
+  if (sheetText(sheet, names).length > 120000) return (note.textContent = "설정 노트가 너무 깁니다. 모두 합쳐 12만 자 안으로 줄여 주세요.");
   if (Object.keys(sheet).length) s.sheet = sheet;
   else delete s.sheet;
   s.name = $("setup-title").value.trim().slice(0, 200) || names.join(", ") || setup.replace(/\s+/g, " ").slice(0, 24);
@@ -1644,12 +1649,68 @@ document.addEventListener("visibilitychange", () => {
   // Back at this tab after a while: another device may have written since.
   if (document.visibilityState === "visible" && Date.now() - sync_.last > 30000) syncNow();
 });
+// The repository this page's owner would have made for it, where the page is served from <owner>.github.io.
+const syncOwner = () => /^([a-z0-9-]+)\.github\.io$/i.exec(location.hostname)?.[1] || "";
+const defaultSyncRepo = () => (syncOwner() ? `${syncOwner()}/test-chats` : "");
+function drawSyncHelp() {
+  const owner = sync.repoIn($("set-sync-repo").value).split("/")[0] || syncOwner();
+  $("set-sync-repo").placeholder = defaultSyncRepo() || "myname/my-chats";
+  // GitHub's own form for a new token, with the name, the life and the one permission filled in. Which repository it is for is chosen there.
+  $("set-sync-token-link").href = `https://github.com/settings/personal-access-tokens/new?name=test-chats-sync&description=test+chat+sync${owner ? `&target_name=${encodeURIComponent(owner)}` : ""}&expires_in=365&contents=write`;
+}
+/**
+ * Before a sync asked for by hand: a repository that is not named, or not found, is looked for with the token itself.
+ * Answers what to tell the user when it cannot go on, "" when it can, and `moved` when it changed the field.
+ */
+async function syncDoctor() {
+  const s = state.settings;
+  const asked = sync.repoIn(s.freeSyncRepo);
+  const use = (repo) => {
+    s.freeSyncRepo = repo;
+    $("set-sync-repo").value = repo;
+  };
+  if (asked) {
+    try {
+      await sync.remote({ base: s.freeSyncBase, repo: asked, token: s.freeSyncToken }).check();
+      return { say: "" };
+    } catch (err) {
+      // Anything but "no such repository" is the sync's own to report.
+      if (!(err instanceof sync.SyncError) || err.kind !== "repo") return { say: "" };
+    }
+  }
+  let got;
+  try {
+    got = await sync.reach({ base: s.freeSyncBase, token: s.freeSyncToken });
+  } catch (err) {
+    if (err instanceof sync.SyncError && err.kind === "token") return { say: err.message };
+    // GitHub would not say what the token reaches: the name the page would expect is tried.
+    if (!asked && defaultSyncRepo()) return use(defaultSyncRepo()), { say: "" };
+    return { say: asked ? `저장소 '${asked}'를 찾지 못했습니다. 이름이 맞는지 확인해 주세요.` : syncLacks() };
+  }
+  const account = got.login ? ` (${got.login} 계정)` : "";
+  const pick = got.repos.length === 1 ? got.repos[0] : got.repos.find((r) => /\/test-chats$/i.test(r)) || "";
+  if (pick) return use(pick), { say: "", moved: asked && asked.toLowerCase() !== pick.toLowerCase() ? `'${asked}'라는 저장소는 없어서, 이 토큰이 쓰는 '${pick}'로 저장소 칸을 바꿨습니다.` : "" };
+  if (!got.repos.length)
+    return { say: `토큰은 정상입니다${account}. 그런데 이 토큰으로 쓸 수 있는 비공개 저장소가 없습니다. 토큰을 만들 때 Repository access에서 "Only select repositories"를 고르고 저장소를 선택해야 합니다. "토큰 만들기 화면 열기"로 새로 만들어 주세요.` };
+  return { say: `토큰은 정상입니다${account}. ${asked ? `'${asked}'는 찾지 못했고, ` : ""}이 토큰으로 쓸 수 있는 저장소가 여럿입니다: ${got.repos.slice(0, 5).join(", ")}. 저장소 칸에 그중 하나를 적어 주세요.` };
+}
 $("set-sync-now").onclick = async () => {
   takeSyncFields();
+  const note = $("set-sync-note");
+  let moved = "";
+  if (state.settings.freeSync === true && state.settings.freeSyncToken && state.settings.freeSyncPass) {
+    note.textContent = "저장소를 확인하는 중…";
+    const found = await syncDoctor();
+    if (found.say) return saveSettings(), (note.textContent = found.say);
+    moved = found.moved || "";
+  }
   saveSettings();
-  if (!syncOn()) return ($("set-sync-note").textContent = syncLacks());
+  drawSyncHelp();
+  if (!syncOn()) return (note.textContent = syncLacks());
   await syncNow();
+  if (moved) note.textContent = `${moved} ${note.textContent}`;
 };
+$("set-sync-repo").addEventListener("change", drawSyncHelp);
 function takeSyncFields() {
   Object.assign(state.settings, {
     freeSync: $("set-sync").checked,
@@ -1662,9 +1723,9 @@ function takeSyncFields() {
 /** What is still missing before chats can be kept in step, in words. */
 function syncLacks() {
   if (state.settings.freeSync !== true) return "\"이 기기에서 자동으로 이어 가기\"가 꺼져 있습니다.";
-  if (!sync.repoIn(state.settings.freeSyncRepo)) return "저장소를 아이디/저장소이름 꼴로 넣어 주세요. 예: myname/my-chats";
   if (!state.settings.freeSyncToken) return "GitHub 토큰을 넣어 주세요.";
   if (!state.settings.freeSyncPass) return "암호를 넣어 주세요. 다른 기기에서도 같은 암호를 씁니다.";
+  if (!sync.repoIn(state.settings.freeSyncRepo)) return state.settings.freeSyncRepo ? "저장소는 아이디/저장소이름 꼴이어야 합니다. 비워 두고 \"지금 맞추기\"를 누르면 토큰에서 찾습니다." : "\"지금 맞추기\"를 누르면 토큰에서 저장소를 찾습니다.";
   return "";
 }
 
@@ -1776,7 +1837,7 @@ async function illustrate(s, end) {
     const asked = before >= 0 ? parts(s, before)[0] : "";
     const style = String(state.settings.imageStyle || "").trim().slice(0, 200);
     const content =
-      `<setup>\n${fullSetup(s).slice(0, 8000)}\n</setup>\n<characters>${names.join(", ")}</characters>\n` +
+      `<setup>\n${(s.scenario || "").slice(0, 6000)}\n</setup>\n<notes>\n${sheetText(s.sheet, s.names || []).slice(0, 6000)}\n</notes>\n<characters>${names.join(", ")}</characters>\n` +
       `<user_message>\n${asked.slice(0, 2000)}\n</user_message>\n<reply>\n${reply.slice(0, 6000)}\n</reply>` +
       (style ? `\n<style>${style}</style>` : "");
     // No brief (the model would not write one, or could not be reached): the reply itself is what the picture is asked from.
@@ -1785,12 +1846,14 @@ async function illustrate(s, end) {
     // and who is in the chat is read again, since the setup may have been rewritten meanwhile.
     const cur = live();
     if (!cur) return;
-    const line = /^[ \t]*WHO:[ \t]*([^\n]*)$/im.exec(wrote);
-    const brief = wrote.replace(/^[ \t]*WHO:[^\n]*$/im, "").trim().slice(0, 2000) || reply.replace(/\s+/g, " ").trim().slice(0, 1200);
+    // The line that says who is in view, however the model dressed it: "WHO: x", "**WHO:** x", "- WHO：x".
+    const WHO = /^[ \t>*-]*WHO\**[ \t]*[:：][ \t*]*([^\n]*)$/im;
+    const line = WHO.exec(wrote);
+    const brief = wrote.replace(WHO, "").trim().slice(0, 2000) || reply.replace(/\s+/g, " ").trim().slice(0, 1200);
     const cast = castNames(cur);
     const faced = (name) => cast.includes(name) && !!cur.faces && Object.hasOwn(cur.faces, name) && picture.isPictureId(cur.faces[name]);
     // The brief says who is in view, or that nobody is. With no word of it, whoever speaks in the reply.
-    const named = line ? line[1].trim() : "";
+    const named = line ? line[1].replace(/[*`]/g, "").trim() : "";
     const who = line ? (faced(named) ? named : "") : speakerParts(cur, reply).map((p) => p.who.name).find(faced) || "";
     const reference = who ? await picture.pictureBase64(cur.faces[who]) : null;
     const blob = await imagegen.makeImage(state.settings, {

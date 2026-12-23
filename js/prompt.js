@@ -74,8 +74,8 @@ export function sheetText(sheet, names = []) {
   if (say(s.mood)) out.push(`## Mood and attitude\n${say(s.mood)}`);
   if (say(s.style)) out.push(`## How it is written\n${say(s.style)}`);
   const cards = [];
-  for (const name of names) {
-    const card = s.cast && typeof s.cast === "object" && Object.hasOwn(s.cast, name) ? s.cast[name] : null;
+  for (const name of Array.isArray(names) ? names : []) {
+    const card = s.cast && typeof s.cast === "object" && !Array.isArray(s.cast) && Object.hasOwn(s.cast, name) ? s.cast[name] : null;
     if (!card || typeof card !== "object") continue;
     const lines = [
       ["Personality", card.persona],

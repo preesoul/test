@@ -4,8 +4,8 @@
 // picks one for each from what was found. The voices are the library's own:
 // a character is matched to a kind of voice, never to a person.
 
-import { Anthropic, makeClient, NO_EFFORT } from "./api.js?v=fbc5ac2681";
-import { findVoices, LANGUAGES } from "./voice.js?v=fbc5ac2681";
+import { Anthropic, makeClient, NO_EFFORT } from "./api.js?v=73f68fe909";
+import { findVoices, LANGUAGES } from "./voice.js?v=73f68fe909";
 
 const GENDERS = ["female", "male", "neutral"];
 const AGES = ["young", "middle_aged", "old"];

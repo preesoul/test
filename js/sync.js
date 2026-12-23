@@ -82,6 +82,32 @@ const b64 = (bytes) => {
 };
 const segments = (path) => path.split("/").map(encodeURIComponent).join("/");
 
+/**
+ * Whose token it is and which private repositories of theirs it can write to: {login, repos: ["owner/name", …]}.
+ * A token made for one repository names that repository here, so the user need not type it.
+ */
+export async function reach({ base, token, signal }) {
+  const root = (base || DEFAULT_BASE).replace(/\/+$/, "");
+  const ask = async (path) => {
+    let response;
+    try {
+      response = await fetch(root + path, { cache: "no-store", signal, headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28" } });
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      throw new SyncError("GitHub에 연결하지 못했습니다. 네트워크를 확인해 주세요.", "net");
+    }
+    if (response.status === 401) throw new SyncError("GitHub 토큰이 거부됐습니다. 토큰을 끝까지 복사했는지, 기한이 지나지 않았는지 확인해 주세요.", "token", 401);
+    if (!response.ok) throw new SyncError(`GitHub에 물어보지 못했습니다 (오류 ${response.status}).`, "other", response.status);
+    return response.json().catch(() => null);
+  };
+  const user = await ask("/user");
+  const list = await ask("/user/repos?affiliation=owner&visibility=private&sort=updated&per_page=100");
+  return {
+    login: typeof user?.login === "string" ? user.login.slice(0, 40) : "",
+    repos: (Array.isArray(list) ? list : []).filter((r) => r && r.private === true && r.permissions?.push !== false && repoIn(r.full_name)).map((r) => repoIn(r.full_name)),
+  };
+}
+
 /** The user's repository, as a place to keep files: check, list, read, write, remove. */
 export function remote({ base, repo, token }) {
   const root = `${(base || DEFAULT_BASE).replace(/\/+$/, "")}/repos/${repo}`;
