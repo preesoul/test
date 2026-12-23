@@ -41,6 +41,12 @@ export async function keepPicture(blob) {
 // Pictures kept a moment ago: a chat may be about to name them.
 const recent = new Map();
 export const isRecent = (id) => Date.now() - (recent.get(id) || 0) < 120000;
+/** When a picture was kept, whichever tab kept it; 0 when it is not here. */
+export async function keptAt(id) {
+  if (!isPictureId(id)) return 0;
+  const row = await tx("readonly", (store) => store.get(id));
+  return Number(row?.made) || 0;
+}
 /** A kept picture as {type, bytes: ArrayBuffer}, or null. */
 export async function pictureBytes(id) {
   if (!isPictureId(id)) return null;

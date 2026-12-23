@@ -1,12 +1,12 @@
 // The page: sessions, the chat log, the dialogs.
 
-import { buildSystem, directorNote } from "./prompt.js?v=43f3141136";
-import { makeClient, listModels, runTurn, explain, DEFAULT_MODEL } from "./api.js?v=43f3141136";
-import * as voice from "./voice.js?v=43f3141136";
-import { castVoices } from "./cast.js?v=43f3141136";
-import * as picture from "./picture.js?v=43f3141136";
-import * as imagegen from "./imagegen.js?v=43f3141136";
-import * as sync from "./sync.js?v=43f3141136";
+import { buildSystem, directorNote } from "./prompt.js?v=4d3dc04fee";
+import { makeClient, listModels, runTurn, explain, DEFAULT_MODEL } from "./api.js?v=4d3dc04fee";
+import * as voice from "./voice.js?v=4d3dc04fee";
+import { castVoices } from "./cast.js?v=4d3dc04fee";
+import * as picture from "./picture.js?v=4d3dc04fee";
+import * as imagegen from "./imagegen.js?v=4d3dc04fee";
+import * as sync from "./sync.js?v=4d3dc04fee";
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = "barp.settings";
@@ -1025,7 +1025,7 @@ function readChat(raw) {
       for (const [name, id] of Object.entries(plain(raw.faces))) if (name !== "__proto__" && picture.isPictureId(id)) faces[name] = id;
       const shots = {};
       for (const [at, list] of Object.entries(plain(raw.shots))) {
-        const ids = Array.isArray(list) ? list.filter(picture.isPictureId).slice(0, 24) : [];
+        const ids = Array.isArray(list) ? list.filter(picture.isPictureId).slice(0, SHOTS_MAX) : [];
         if (/^\d{1,6}$/.test(at) && ids.length) shots[at] = ids;
       }
       return { ...(Object.keys(faces).length ? { faces } : {}), ...(Object.keys(shots).length ? { shots } : {}) };
@@ -1139,7 +1139,11 @@ function syncState() {
     if (st.repo) for (const kind of ["gone", "back"]) localStorage.removeItem(`${SYNC_STATE}.${kind}`);
     return { repo, seen: Object.create(null) };
   }
-  return { repo, seen: Object.assign(Object.create(null), st.seen && typeof st.seen === "object" ? st.seen : {}) };
+  return {
+    repo,
+    seen: Object.assign(Object.create(null), st.seen && typeof st.seen === "object" ? st.seen : {}),
+    pics: Object.assign(Object.create(null), st.pics && typeof st.pics === "object" ? st.pics : {}),
+  };
 }
 const keepSyncState = (st) => localStorage.setItem(SYNC_STATE, JSON.stringify(st));
 // Ids waiting to be told: chats deleted here ("gone"), and chats brought back from a file ("back").
@@ -1385,18 +1389,32 @@ async function syncOnce() {
   const used = new Set(state.sessions.flatMap(picsOf));
   if (used.size) {
     const there = root.get("pics")?.dir ? await hub.list("pics") : new Map();
+    // A listing of very many files is cut short: then a picture not listed may still be there.
+    const cut = there.size >= 1000;
+    const told = (st.pics ??= {});
     for (const id of used) {
       const here = await picture.hasPicture(id);
-      if (here && !there.has(`${id}.bin`)) {
+      if (here && !there.has(`${id}.bin`) && !(cut && told[id])) {
         const one = await picture.pictureBase64(id);
         if (!one) continue;
-        await hub.write(`pics/${id}.bin`, await sync.seal(key, one));
-        count.pics++;
-      } else if (!here && there.has(`${id}.bin`)) {
-        const one = await sync.unseal(key, await hub.read(`pics/${id}.bin`)).catch((err) => {
-          if (err?.kind !== "pass" && !(err instanceof SyntaxError)) throw err;
-          return null;
-        });
+        try {
+          await hub.write(`pics/${id}.bin`, await sync.seal(key, one));
+          count.pics++;
+        } catch (err) {
+          // There already, under a listing that did not show it.
+          if (!(cut && err?.kind === "conflict")) throw err;
+        }
+        told[id] = 1;
+        keepSyncState(st);
+      } else if (!here && (there.has(`${id}.bin`) || cut)) {
+        const one = await hub
+          .read(`pics/${id}.bin`)
+          .then((bytes) => sync.unseal(key, bytes))
+          .catch((err) => {
+            if (err?.kind !== "pass" && !(err instanceof SyntaxError) && !(cut && err?.status === 404)) throw err;
+            return null;
+          });
+        if (!one && !there.has(`${id}.bin`)) continue;
         if ((await picture.keepBase64(one?.type, one?.data).catch(() => "")) === id) {
           count.pics++;
           redraw = true;
@@ -1474,9 +1492,22 @@ async function fillPictures(root = document) {
 
 /** Pictures no chat uses any more are not kept. */
 async function prunePictures() {
-  const used = new Set(state.sessions.flatMap(picsOf));
-  await picture.dropPictures((await picture.pictureIds()).filter((id) => !used.has(id) && !picture.isRecent(id)));
+  // Another tab of this page may hold chats this one has not read: what is stored counts, not only what is open here.
+  const stored = await tx("readonly", (store) => store.getAll()).catch(() => null);
+  if (!stored) return;
+  const used = new Set([...state.sessions, ...stored].flatMap(picsOf));
+  const out = [];
+  for (const id of await picture.pictureIds()) {
+    if (used.has(id) || picture.isRecent(id)) continue;
+    // Kept a moment ago, here or in another tab: a chat may be about to name it.
+    if (Date.now() - (await picture.keptAt(id)) < 120000) continue;
+    out.push(id);
+  }
+  await picture.dropPictures(out);
 }
+/** The chat a dialog was opened for, as it is now: it may have been replaced by a later version meanwhile. */
+const sameChat = (s) => state.sessions.find((x) => x.id === s.id) || null;
+const SHOTS_MAX = 24;
 
 function dropShotsFrom(s, index) {
   for (const key of Object.keys(s.shots || {})) if (Number(key) >= index) delete s.shots[key];
@@ -1500,7 +1531,7 @@ function drawFaceFrame() {
 async function drawFace() {
   const s = state.current;
   if (!s) return;
-  const id = s.faces?.[face.name];
+  const id = s.faces && Object.hasOwn(s.faces, face.name) ? s.faces[face.name] : "";
   $("face-title").textContent = `${face.name} 프로필 사진`;
   $("face-now").hidden = !!face.loaded;
   $("face-canvas").hidden = !face.loaded;
@@ -1587,10 +1618,13 @@ $("face-zoom").oninput = (e) => {
   canvas.addEventListener("pointercancel", end);
 }
 $("face-apply").onclick = async () => {
-  const s = state.current;
-  if (!s || !face.loaded) return;
+  const first = state.current;
+  if (!first || !face.loaded) return;
+  if (face.name === "__proto__") return ($("face-note").textContent = "이 이름으로는 사진을 정할 수 없습니다.");
   try {
     const id = await picture.keepPicture(await picture.cut(face.loaded, picture.PORTRAIT, face.place));
+    const s = sameChat(first);
+    if (!s) return;
     (s.faces ??= {})[face.name] = id;
     face.loaded = null;
     await saveSession(s);
@@ -1642,7 +1676,8 @@ $("face-make").onclick = async () => {
       },
       face.abort.signal,
     );
-    if (state.current !== s || face.name !== name) return;
+    // The chat may have been replaced by a later version while this was drawn: the picture is still wanted.
+    if (state.current?.id !== s.id || face.name !== name || !$("dlg-face").open) return;
     if (face.made) URL.revokeObjectURL(face.made.url);
     face.made = { blob, url: URL.createObjectURL(blob) };
     $("face-made-img").src = face.made.url;
@@ -1656,20 +1691,22 @@ $("face-make").onclick = async () => {
 };
 $("face-stop").onclick = () => face.abort?.abort();
 $("face-attach").onclick = async () => {
-  const s = state.current;
-  if (!s || !face.made) return;
-  // Under the reply it was made for, if that reply is still there; else under the last one.
-  const ends = turns(s).filter((t) => t.kind === "bot").map((t) => t.end);
-  const at = ends.includes(face.at) ? face.at : ends.at(-1);
-  if (at === undefined) return;
+  const first = state.current;
+  if (!first || !face.made) return;
   let id;
   try {
     id = await picture.keepPicture(await picture.shrink(face.made.blob));
   } catch (err) {
     return ($("face-make-status").textContent = err?.message || String(err));
   }
-  if (state.current !== s) return;
+  const s = sameChat(first);
+  if (!s || state.current !== s) return;
+  // Under the reply it was made for, if that reply is still there; else under the last one.
+  const ends = turns(s).filter((t) => t.kind === "bot").map((t) => t.end);
+  const at = ends.includes(face.at) ? face.at : ends.at(-1);
+  if (at === undefined) return;
   const list = ((s.shots ??= {})[at] ??= []);
+  if (!list.includes(id) && list.length >= SHOTS_MAX) return ($("face-make-status").textContent = `한 답 아래에는 ${SHOTS_MAX}장까지 붙일 수 있습니다.`);
   if (!list.includes(id)) list.push(id);
   await saveSession(s);
   $("face-make-status").textContent = "답 아래에 붙였습니다.";

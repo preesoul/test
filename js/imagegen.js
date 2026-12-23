@@ -65,7 +65,13 @@ async function problem(response, name) {
 }
 
 const fromBase64 = (data, type) => {
-  const raw = atob(String(data).replace(/\s+/g, ""));
+  let raw;
+  try {
+    // Some answers carry the web-safe alphabet, or a "data:" head.
+    raw = atob(String(data).replace(/^data:[^,]*,/, "").replace(/\s+/g, "").replace(/-/g, "+").replace(/_/g, "/"));
+  } catch {
+    throw new ImageError("받은 그림을 읽지 못했습니다. 다시 만들어 보세요.");
+  }
   const bytes = new Uint8Array(raw.length);
   for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
   return new Blob([bytes], { type: KINDS.includes(type) ? type : "image/png" });
