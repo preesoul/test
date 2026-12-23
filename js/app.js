@@ -1,9 +1,9 @@
 // The page: sessions, the chat log, the dialogs.
 
-import { buildSystem, directorNote } from "./prompt.js?v=4bcdba6ceb";
-import { makeClient, listModels, runTurn, explain, DEFAULT_MODEL } from "./api.js?v=4bcdba6ceb";
-import * as voice from "./voice.js?v=4bcdba6ceb";
-import { castVoices } from "./cast.js?v=4bcdba6ceb";
+import { buildSystem, directorNote } from "./prompt.js?v=4b11ea7c0f";
+import { makeClient, listModels, runTurn, explain, DEFAULT_MODEL } from "./api.js?v=4b11ea7c0f";
+import * as voice from "./voice.js?v=4b11ea7c0f";
+import { castVoices } from "./cast.js?v=4b11ea7c0f";
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = "barp.settings";
@@ -37,6 +37,8 @@ const state = {
     freeVoiceLanguage: "",
     freeCue: true,
     freeCast: true,
+    freeActing: true,
+    freeWide: false,
     ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}"),
   },
   sessions: [],
@@ -202,6 +204,8 @@ const voiceSettings = (s, more = {}) => ({
   ...state.settings,
   voiceLanguage: state.settings.freeVoiceLanguage || "",
   voiceCue: state.settings.freeCue === false ? "none" : "full",
+  voiceActing: state.settings.freeActing !== false,
+  voiceWide: state.settings.freeWide === true,
   voices: s?.voices || {},
   ...more,
 });
@@ -221,6 +225,8 @@ const OTHERS_LINE = /^[^\s:：*(\[.,!?…~"'“”‘’。、！？][^:：\n*.,
 const lineOf = (s, name, text) => ({
   charId: name,
   speaker: name,
+  // The part as written, stage directions included: what the acting is read from.
+  scene: text,
   text: voice.spoken(
     s.names?.length
       ? text
@@ -665,6 +671,8 @@ function openSettings() {
   $("set-voice-lang").value = state.settings.freeVoiceLanguage || "";
   $("set-voice-cue").checked = state.settings.freeCue !== false;
   $("set-cast").checked = state.settings.freeCast !== false;
+  $("set-voice-acting").checked = state.settings.freeActing !== false;
+  $("set-voice-wide").checked = state.settings.freeWide === true;
   $("set-voice-note").textContent = "";
   $("set-voice-forget-note").textContent = "";
   $("set-voice-used").textContent = `이 브라우저가 이번 달에 읽으라고 보낸 글자: ${voice.sentThisMonth().toLocaleString()}자`;
@@ -896,6 +904,8 @@ $("set-save").onclick = () => {
     freeVoiceLanguage: $("set-voice-lang").value,
     freeCue: $("set-voice-cue").checked,
     freeCast: $("set-cast").checked,
+    freeActing: $("set-voice-acting").checked,
+    freeWide: $("set-voice-wide").checked,
   });
   saveSettings();
   if (!voiceOn()) {

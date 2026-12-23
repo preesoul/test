@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>test</title>
-  <link rel="stylesheet" href="css/style.css?v=4bcdba6ceb">
+  <link rel="stylesheet" href="css/style.css?v=4b11ea7c0f">
 </head>
 <body>
 <div id="app">
@@ -137,6 +137,10 @@
     </label>
     <label class="check"><input id="set-voice-cue" type="checkbox"> 대사 앞에 말투 지시 붙이기</label>
     <small>인물마다 정해 둔 영어 한두 단어([soft, calm] 같은 것)가 대사 앞에 붙어 말하는 느낌을 정합니다. 지시도 읽은 글자로 계산됩니다.</small>
+    <label class="check"><input id="set-voice-acting" type="checkbox"> 대사마다 연기 지시 넣기</label>
+    <small>말하기 직전에 그 대사의 *행동* 묘사와 내용을 읽고 [sighs], [excited], [whispers] 같은 표시를 대사에 넣습니다. 글만 보내면 읽는 투가 되고, 표시가 있어야 연기를 합니다. 대사마다 한 번(긴 대사는 600자마다) Anthropic 키로 묻고(옮겨서 말할 때는 번역과 한 번에), 표시도 읽은 글자로 계산됩니다. 화면의 글은 바뀌지 않습니다.</small>
+    <label class="check"><input id="set-voice-wide" type="checkbox"> 감정 폭 넓게</label>
+    <small>음성의 안정도를 낮춰 감정 기복을 크게 합니다. 더 살아 있게 들리지만 가끔 발음이 흔들리거나 엉뚱한 소리가 섞일 수 있습니다.</small>
     <label>음성 모델
       <div class="row">
         <select id="set-voice-model"></select>
@@ -146,7 +150,7 @@
     </label>
     <label>음성 배정과 번역에 쓸 모델
       <select id="set-voice-translator"></select>
-      <small>빠르고 싼 모델을 골라도 됩니다.</small>
+      <small>연기 지시도 이 모델이 넣습니다. 대사마다 부르므로 빠르고 싼 모델(Haiku)을 권합니다.</small>
     </label>
     <small id="set-voice-used"></small>
     <details>
@@ -205,6 +209,6 @@
   </form>
 </dialog>
 
-<script type="module" src="js/app.js?v=4bcdba6ceb"></script>
+<script type="module" src="js/app.js?v=4b11ea7c0f"></script>
 </body>
 </html>

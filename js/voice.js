@@ -5,7 +5,7 @@
 // to say how they speak. Only the words they say are read, never actions or
 // narration. Nobody's recorded voice is cloned.
 
-import { makeClient, NO_EFFORT } from "./api.js?v=4bcdba6ceb";
+import { makeClient, NO_EFFORT } from "./api.js?v=4b11ea7c0f";
 
 const API = "https://api.elevenlabs.io";
 export const DEFAULT_VOICE_MODEL = "eleven_v4";
@@ -171,6 +171,8 @@ const asVoice = (one) => ({
   age: word(one.age).toLowerCase(),
   about: [one.gender, one.age, one.accent, one.descriptive, one.use_case].map(word).filter(Boolean).join(", ").replace(/_/g, " "),
   description: word(one.description).replace(/\s+/g, " ").slice(0, 200),
+  // The description at length, for judging what the voice is for.
+  all: word(one.description).replace(/\s+/g, " ").slice(0, 1500),
   preview: /^https?:\/\//.test(word(one.preview_url)) ? one.preview_url : "",
 });
 
@@ -180,9 +182,9 @@ const asVoice = (one) => ({
  * name or description; `language`, `gender` and `age` narrow it. `preview` is the
  * sample ElevenLabs keeps of the voice, which costs nothing to hear.
  */
-export async function findVoices(settings, { search = "", language = "", gender = "", age = "", size = 15 } = {}, signal) {
+export async function findVoices(settings, { search = "", language = "", gender = "", age = "", use_cases = "", size = 15 } = {}, signal) {
   const params = new URLSearchParams({ page_size: String(size), sort: "cloned_by_count" });
-  for (const [key, value] of Object.entries({ search: search.trim(), language, gender, age })) if (value) params.set(key, value);
+  for (const [key, value] of Object.entries({ search: search.trim(), language, gender, age, use_cases })) if (value) params.set(key, value);
   const found = await get(settings, `/v1/shared-voices?${params}`, signal);
   return (Array.isArray(found?.voices) ? found.voices : []).filter((one) => typeof one?.voice_id === "string" && /^[A-Za-z0-9]{20}$/.test(one.voice_id)).map(asVoice);
 }
@@ -239,6 +241,57 @@ async function translate(settings, line, into, speaker, signal) {
     .join("")
     .trim();
   return text || line;
+}
+
+// --- acting ------------------------------------------------------------------
+// Read as plain words, a line comes out read aloud. The expressive models act a
+// line that carries audio tags in square brackets, so before a line is spoken it
+// is marked with the few tags the scene calls for, taken from its stage directions.
+
+const actingPrompt = (language) =>
+  [
+    "You prepare one character's line for an expressive text-to-speech model, so that it is acted and not read aloud. " +
+      "You are given the character's part of a scene, with stage directions between *asterisks* or in (parentheses), and then the words to prepare.",
+    "Return the words with audio tags in square brackets placed where they belong. Tags are of two kinds. " +
+      "Delivery: [happy], [sad], [angry], [annoyed], [excited], [curious], [sarcastic], [thoughtful], [surprised], [mischievously], [whispers] and the like, in plain English. " +
+      "Sounds a voice makes: [laughs], [chuckles], [sighs], [exhales], [clears throat], [short pause]. " +
+      "Take them from the stage directions and from what the words themselves carry. Use few: one for most lines, two or three for a longer one, none where the line is plain. " +
+      "Only what a voice can perform: never a movement, a look or a sound of the room.",
+    language
+      ? `Translate the words into natural spoken ${language} as you go, the way the character would say them aloud: their tone, their level of politeness, their habits of speech and every name are kept.`
+      : "Keep the words themselves exactly as written, in their language: nothing added, dropped or rephrased. Punctuation may be eased where it helps the rhythm, such as an ellipsis for a pause.",
+    "Answer with the prepared line alone: no quotation marks, notes or explanation.",
+  ].join("\n\n");
+
+/** `item.text` marked for acting (and put into `into` when one is given), by the translation model, else the chat model. */
+async function direct(settings, item, into, signal) {
+  const model = settings.translationModel || settings.model;
+  const scene = String(item.scene ?? "").trim().slice(0, 2000);
+  const message = await makeClient(settings).messages.create(
+    {
+      model,
+      max_tokens: 4000,
+      system: actingPrompt(into ? (LANGUAGES[into] ?? into) : ""),
+      messages: [{ role: "user", content: `${item.speaker ? `The character: ${item.speaker}\n\n` : ""}${scene ? `Their part of the scene:\n${scene}\n\n` : ""}The words to prepare:\n${item.text}` }],
+      ...(NO_EFFORT.test(model) ? {} : { output_config: { effort: "low" } }),
+    },
+    // Asked once: when it fails the line is said plainly, which beats waiting.
+    { signal, maxRetries: 0 },
+  );
+  if (message.stop_reason === "refusal") throw new Error("refusal");
+  const text = (Array.isArray(message.content) ? message.content : [])
+    .filter((b) => b.type === "text")
+    .map((b) => b.text)
+    .join("")
+    .replace(/\s+/g, " ")
+    .trim();
+  // An answer that is no line at all is not spoken. Untranslated, the words must be the ones given, tags aside;
+  // translated, it must not run far past them.
+  const tags = text.match(/\[[^\]]*\]/g) || [];
+  const bare = (t) => t.replace(/\[[^\]]*\]/g, "").replace(/[^\p{L}\p{N}]/gu, "");
+  const fits = into ? bare(text).length <= bare(item.text).length * 3 + 40 : bare(text) === bare(item.text);
+  if (!bare(text) || !fits || tags.length > 8 || tags.some((tag) => tag.length > 40)) throw new Error("unusable");
+  return text;
 }
 
 // --- kept clips ---------------------------------------------------------------
@@ -312,7 +365,12 @@ async function clipUrl(settings, item, signal) {
   const model = settings.voiceModel || DEFAULT_VOICE_MODEL;
   const cue = cueFor(settings, voice);
   const into = Object.hasOwn(LANGUAGES, settings.voiceLanguage) ? settings.voiceLanguage : "";
-  const key = await keyOf([model, voice.id, item.text, cue, into]);
+  const acted = settings.voiceActing === true && takesCue(model);
+  const wide = settings.voiceWide === true;
+  const plain = [model, voice.id, item.text, cue, into, ...(wide ? ["wide"] : [])];
+  // An acted line belongs to its scene: the same words are said another way elsewhere.
+  const key = await keyOf(acted ? [...plain, "acted", String(item.scene ?? "")] : plain);
+  let at = key;
   if (urls.has(key)) return urls.get(key);
   if (making.has(key)) {
     try {
@@ -325,7 +383,19 @@ async function clipUrl(settings, item, signal) {
   const work = (async () => {
     let blob = (await store("readonly", (clips) => clips.get(key)))?.blob;
     if (!blob) {
-      const words = into
+      // Marked for acting when that is on. If the marking fails, the line is still said, plainly.
+      const marked = acted
+        ? await direct(settings, item, into, signal).catch((err) => {
+            if (signal?.aborted) throw err;
+            if (err?.status === 401) throw new Error("연기 지시: Anthropic 키가 거부됐습니다.");
+            return "";
+          })
+        : "";
+      // Said plainly after all: kept as the plain clip, so the acting is tried again next time.
+      if (acted && !marked) at = await keyOf(plain);
+      const words = marked
+        ? marked
+        : into
         ? await translate(settings, item.text, into, item.speaker, signal).catch((err) => {
             if (signal?.aborted) throw err;
             throw new Error(
@@ -340,21 +410,25 @@ async function clipUrl(settings, item, signal) {
           })
         : item.text;
       const said = cue ? `${cue} ${words}` : words;
-      const response = await fetch(`${base(settings)}/v1/text-to-speech/${encodeURIComponent(voice.id)}?output_format=mp3_44100_128`, {
-        method: "POST",
-        headers: { "xi-api-key": settings.xiKey, "content-type": "application/json", accept: "audio/mpeg" },
-        // A language the model does not take is ignored there, not refused.
-        body: JSON.stringify({ text: said, model_id: model, ...(into ? { language_code: into } : {}) }),
-        signal,
-      });
+      const speak = (more) =>
+        fetch(`${base(settings)}/v1/text-to-speech/${encodeURIComponent(voice.id)}?output_format=mp3_44100_128`, {
+          method: "POST",
+          headers: { "xi-api-key": settings.xiKey, "content-type": "application/json", accept: "audio/mpeg" },
+          // A language the model does not take is ignored there, not refused.
+          body: JSON.stringify({ text: said, model_id: model, ...(into ? { language_code: into } : {}), ...more }),
+          signal,
+        });
+      // Lower stability is a wider emotional range. A model that does not take the setting says the line without it.
+      let response = await speak(wide ? { voice_settings: { stability: takesCue(model) ? 0 : 0.3 } } : {});
+      if (wide && (response.status === 400 || response.status === 422)) response = await speak({});
       if (!response.ok) throw new Error(await problem(response));
       blob = await response.blob();
       if (!blob.size) throw new Error("ElevenLabs가 빈 음성을 보냈습니다.");
       count(said.length);
-      keep(key, blob, said);
+      keep(at, blob, said);
     }
     const url = URL.createObjectURL(blob);
-    urls.set(key, url);
+    urls.set(at, url);
     return url;
   })();
   making.set(key, work);
