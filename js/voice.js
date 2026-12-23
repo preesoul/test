@@ -5,7 +5,7 @@
 // to say how they speak. Only the words they say are read, never actions or
 // narration. Nobody's recorded voice is cloned.
 
-import { makeClient, NO_EFFORT } from "./api.js?v=a7976b2de3";
+import { makeClient, NO_EFFORT } from "./api.js?v=4bcdba6ceb";
 
 const API = "https://api.elevenlabs.io";
 export const DEFAULT_VOICE_MODEL = "eleven_v4";
@@ -125,7 +125,14 @@ async function problem(response) {
   } catch {
     // Not JSON: the text as it came.
   }
-  if (response.status === 401) return "ElevenLabs 키가 거부됐습니다. 설정에서 키를 확인해 주세요.";
+  if (response.status === 401) {
+    // A key can be valid and still not be allowed this one thing: ElevenLabs keys carry their own permissions.
+    if (/missing_permissions/.test(body)) {
+      const lacking = /permission\s+([a-z_]+)/i.exec(said)?.[1];
+      return `ElevenLabs 키는 맞지만 이 일에 필요한 권한이 꺼져 있습니다${lacking ? ` (${lacking})` : ""}. ElevenLabs 사이트의 API Keys에서 이 키를 고쳐 Voices 읽기 권한을 켜 주세요.`;
+    }
+    return `ElevenLabs 키가 거부됐습니다. 설정에서 키를 확인해 주세요.${said ? ` (ElevenLabs의 답: ${said})` : ""}`;
+  }
   if (response.status === 402)
     return /library/i.test(said)
       ? "ElevenLabs 무료 플랜에서는 라이브러리 음성을 API로 쓸 수 없습니다. 플랜을 올려야 배정된 음성이 나옵니다."

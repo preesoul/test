@@ -1,9 +1,9 @@
 // The page: sessions, the chat log, the dialogs.
 
-import { buildSystem, directorNote } from "./prompt.js?v=a7976b2de3";
-import { makeClient, listModels, runTurn, explain, DEFAULT_MODEL } from "./api.js?v=a7976b2de3";
-import * as voice from "./voice.js?v=a7976b2de3";
-import { castVoices } from "./cast.js?v=a7976b2de3";
+import { buildSystem, directorNote } from "./prompt.js?v=4bcdba6ceb";
+import { makeClient, listModels, runTurn, explain, DEFAULT_MODEL } from "./api.js?v=4bcdba6ceb";
+import * as voice from "./voice.js?v=4bcdba6ceb";
+import { castVoices } from "./cast.js?v=4bcdba6ceb";
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = "barp.settings";
@@ -502,7 +502,8 @@ function cast(s, { only = "", hint = "" } = {}) {
     .catch((err) => ({
       ok: false,
       stopped: abort.signal.aborted,
-      error: err instanceof TypeError ? "음성 서버에 연결하지 못했습니다. 네트워크를 확인해 주세요." : explain(err),
+      // Two keys are in play here, so the message says whose it is.
+      error: err instanceof TypeError ? "음성 서버에 연결하지 못했습니다. 네트워크를 확인해 주세요." : explain(err).replace(/^API 키가/, "Anthropic API 키가"),
     }))
     .then((result) => {
       casting.delete(s.id);
