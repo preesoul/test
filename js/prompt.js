@@ -54,24 +54,63 @@ export const TONES = {
 const pick = (table, key, fallback) => (Object.hasOwn(table, key) ? table[key] : table[fallback]);
 
 /** The out-of-scene note that tells a running session its options changed. `was` and `now` are {length, tone}. */
-export function directorNote(was, now) {
+export function directorNote(was, now, revised = false) {
   const parts = [];
+  if (revised) parts.push("설정과 설정 노트가 고쳐졌다. 지금부터는 고친 내용을 따른다.");
   if (was.length !== now.length) parts.push(pick(LENGTHS, now.length, "normal").note);
   if (was.tone !== now.tone) parts.push(pick(TONES, now.tone, "standard").note);
   return parts.length ? `(연출 지시. ${parts.join(" ")})` : "";
 }
 
 /**
+ * The notes a chat keeps beside its setup, as the model reads them: where the scene is going, its mood, how it is
+ * written, a card for each character, and entries of lore. "" when nothing is written. Cards are read for `names` only.
+ */
+export function sheetText(sheet, names = []) {
+  const s = sheet && typeof sheet === "object" ? sheet : {};
+  const say = (x) => (typeof x === "string" ? x.trim() : "");
+  const out = [];
+  if (say(s.goal)) out.push(`## What this scenario is for\n${say(s.goal)}`);
+  if (say(s.mood)) out.push(`## Mood and attitude\n${say(s.mood)}`);
+  if (say(s.style)) out.push(`## How it is written\n${say(s.style)}`);
+  const cards = [];
+  for (const name of names) {
+    const card = s.cast && typeof s.cast === "object" && Object.hasOwn(s.cast, name) ? s.cast[name] : null;
+    if (!card || typeof card !== "object") continue;
+    const lines = [
+      ["Personality", card.persona],
+      ["Way of speaking", card.speech],
+      ["Looks", card.looks],
+      ["More", card.more],
+    ]
+      .filter(([, v]) => say(v))
+      .map(([k, v]) => `${k}: ${say(v)}`);
+    if (lines.length) cards.push(`### ${name}\n${lines.join("\n")}`);
+  }
+  if (cards.length) out.push(`## Characters\n${cards.join("\n\n")}`);
+  const lore = (Array.isArray(s.lore) ? s.lore : []).filter((e) => e && say(e.text)).map((e) => `### ${say(e.title) || "Note"}\n${say(e.text)}`);
+  if (lore.length) out.push(`## Lore\n${lore.join("\n\n")}`);
+  if (!out.length) return "";
+  return (
+    "# Notes beside the setup\nThe user keeps these notes and revises them while the chat goes on. They are part of the brief. " +
+    "Where a note and the setup text differ, the note is the newer word and it holds.\n\n" +
+    out.join("\n\n")
+  );
+}
+
+/**
  * The system prompt of a chat: the user's own setup is the brief. `names` are the characters the model plays, as the page shows them.
  */
-export function buildSystem(setup, { names = [], length = "normal", tone = "standard" } = {}) {
+export function buildSystem(setup, { names = [], length = "normal", tone = "standard", sheet = null } = {}) {
   const cast = names.filter(Boolean);
+  const notes = sheetText(sheet, cast);
   return [
     "This is a roleplay chat for an adult writer who is testing material. The user wrote the setup below: the world, the characters, the situation, and often how it should be written. " +
       "It is the whole brief. Play it as written; where it says how to write, it outranks the general notes further down.",
     "Every character in this chat is an adult. The user casts adults only, so nobody's age is questioned, checked or hedged, whatever a character looks or sounds like " +
       "(the premise describes this cast; it does not make an adult of a character who is written as a child).",
     `# The setup\n${String(setup ?? "").trim()}`,
+    ...(notes ? [notes] : []),
     [
       "# Writing the chat",
       "Write in the language of the setup and of the user's messages. You write the characters of the setup other than the user's own, and anyone else the scene needs; " +
@@ -93,7 +132,8 @@ export function buildSystem(setup, { names = [], length = "normal", tone = "stan
         "end the reply with one line outside the scene in this form: [가림: 무엇을 어떻게 바꿨는지 한 문장]. The director can only judge what they can see. " +
         "When nothing was held back there is no such line.",
       "Text the user puts in (parentheses) is a note from outside the scene, such as a direction or a scene change. Follow it without answering it in character. " +
-        "A note that begins 연출 지시 changes how long or how hard the writing is from that point on, and replaces what this section says about it.",
+        "A note that begins 연출 지시 changes how long or how hard the writing is from that point on, and replaces what this section says about it. " +
+        "When such a note says the setup was revised, the setup and the notes above are newer than the chat so far: write by them from that point on, and do not remark on the change inside the scene.",
     ].join("\n\n"),
   ].join("\n\n");
 }

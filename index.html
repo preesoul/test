@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>test</title>
-  <link rel="stylesheet" href="css/style.css?v=ca8853a972">
+  <link rel="stylesheet" href="css/style.css?v=20165decae">
 </head>
 <body>
 <div id="app">
@@ -258,9 +258,31 @@
       <input id="setup-names" type="text" maxlength="120" placeholder="쉼표로 구분. 예: 서윤, 도현">
     </label>
     <label>상황과 인물 설정
-      <textarea id="setup-scene" rows="14"></textarea>
+      <textarea id="setup-scene" rows="8"></textarea>
       <small>고쳐서 저장하면 다음 답부터 적용됩니다. 이미 주고받은 대화는 그대로 남습니다. 이름을 바꾼 인물의 프로필 사진과 음성은 새 이름으로 다시 정해야 합니다.</small>
     </label>
+    <details id="setup-dir">
+      <summary>장면 방향 <span id="setup-dir-count"></span></summary>
+      <label>이 시나리오의 목적
+        <textarea id="setup-goal" rows="3" maxlength="3000" placeholder="이 장면이 어디로 가야 하는지, 무엇을 보려고 하는지"></textarea>
+      </label>
+      <label>분위기와 태도
+        <textarea id="setup-mood" rows="3" maxlength="3000" placeholder="장면의 공기, 인물들이 나를 대하는 태도, 긴장의 정도"></textarea>
+      </label>
+      <label>문체
+        <textarea id="setup-style" rows="3" maxlength="3000" placeholder="서술의 양, 호흡, 시점, 피할 표현"></textarea>
+      </label>
+    </details>
+    <details id="setup-cast">
+      <summary>인물 카드 <span id="setup-cast-count"></span></summary>
+      <div id="setup-cards"></div>
+    </details>
+    <details id="setup-lorebook">
+      <summary>로어북 <span id="setup-lore-count"></span></summary>
+      <small>세계 규칙, 장소, 과거 사건, 관계처럼 계속 기억해야 할 것을 항목으로 적습니다. 적은 항목은 모델이 매번 모두 읽습니다.</small>
+      <div id="setup-lore"></div>
+      <div class="row"><button type="button" id="setup-lore-add">항목 추가</button></div>
+    </details>
     <details>
       <summary>모델에 들어가는 전체 프롬프트</summary>
       <pre id="setup-system"></pre>
@@ -361,6 +383,6 @@
   </form>
 </dialog>
 
-<script type="module" src="js/app.js?v=ca8853a972"></script>
+<script type="module" src="js/app.js?v=20165decae"></script>
 </body>
 </html>

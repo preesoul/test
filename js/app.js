@@ -1,13 +1,13 @@
 // The page: sessions, the chat log, the dialogs.
 
-import { buildSystem, directorNote } from "./prompt.js?v=ca8853a972";
-import { makeClient, listModels, runTurn, askOnce, explain, DEFAULT_MODEL } from "./api.js?v=ca8853a972";
-import * as voice from "./voice.js?v=ca8853a972";
-import { castVoices } from "./cast.js?v=ca8853a972";
-import * as gemini from "./gemini.js?v=ca8853a972";
-import * as picture from "./picture.js?v=ca8853a972";
-import * as imagegen from "./imagegen.js?v=ca8853a972";
-import * as sync from "./sync.js?v=ca8853a972";
+import { buildSystem, directorNote, sheetText } from "./prompt.js?v=20165decae";
+import { makeClient, listModels, runTurn, askOnce, explain, DEFAULT_MODEL } from "./api.js?v=20165decae";
+import * as voice from "./voice.js?v=20165decae";
+import { castVoices } from "./cast.js?v=20165decae";
+import * as gemini from "./gemini.js?v=20165decae";
+import * as picture from "./picture.js?v=20165decae";
+import * as imagegen from "./imagegen.js?v=20165decae";
+import * as sync from "./sync.js?v=20165decae";
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = "barp.settings";
@@ -152,7 +152,8 @@ function appliedOpts(s) {
 function withNote(s, text, index) {
   const now = { length: state.settings.length, tone: state.settings.tone };
   delete s.notes?.[index];
-  const note = directorNote(appliedOpts(s), now);
+  // The setup was rewritten before this message: it says so, once, so the chat so far does not outweigh the new text.
+  const note = directorNote(appliedOpts(s), now, s.revise === index);
   if (!note) return text;
   (s.notes ??= {})[index] = now;
   return `${text}\n\n${note}`;
@@ -526,7 +527,7 @@ function cast(s, { only = "", hint = "" } = {}) {
   const others = Object.entries(s.voices || {}).filter(([name, v]) => name !== only && v?.id);
   const avoided = only ? [...new Set([...(s.cast?.avoided?.[only] || []), ...(s.voices?.[only]?.id ? [s.voices[only].id] : [])])] : [];
   entry.done = castVoices(state.settings, {
-    setup: s.scenario || "",
+    setup: fullSetup(s),
     names: only ? [only] : castNames(s),
     language: state.settings.freeVoiceLanguage || (only ? s.cast?.language || "" : ""),
     hints: only && hint ? { [only]: hint } : {},
@@ -807,6 +808,90 @@ async function createSession() {
   if ($("new-first").checked) send("(장면 시작. 설정에 적힌 상황에서 상대 쪽이 먼저 시작한다.)");
 }
 
+
+// --- the notes a chat keeps beside its setup ---------------------------------------
+// Where the scene is going, its mood, how it is written, a card for each character and entries of lore.
+// They are written and rewritten in the setup dialog, and the model reads all of them on every turn.
+
+const SHEET_FIELDS = ["goal", "mood", "style"];
+const CARD_FIELDS = [
+  ["persona", "성격", "기질, 원하는 것, 약점, 나를 대하는 태도"],
+  ["speech", "말투와 스타일", "말버릇, 높임말·반말, 문장의 길이, 자주 쓰는 표현"],
+  ["looks", "외모", "나이대, 체형, 머리, 옷차림 (삽화와 음성 배정도 이걸 봅니다)"],
+  ["more", "그 밖에", "과거, 비밀, 다른 인물과의 관계"],
+];
+
+/** Notes as they are kept: text only, within bounds, nothing empty. Whatever is given, a file's or the dialog's. */
+function cleanSheet(raw) {
+  const text = (x, max) => (typeof x === "string" ? x.trim().slice(0, max) : "");
+  const src = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  const out = {};
+  for (const key of SHEET_FIELDS) if (text(src[key], 3000)) out[key] = text(src[key], 3000);
+  const cast = {};
+  for (const [name, card] of Object.entries(src.cast && typeof src.cast === "object" && !Array.isArray(src.cast) ? src.cast : {}).slice(0, 24)) {
+    if (name === "__proto__" || !card || typeof card !== "object") continue;
+    const one = {};
+    for (const [key] of CARD_FIELDS) if (text(card[key], 2000)) one[key] = text(card[key], 2000);
+    if (Object.keys(one).length) cast[name.slice(0, 24)] = one;
+  }
+  if (Object.keys(cast).length) out.cast = cast;
+  const lore = (Array.isArray(src.lore) ? src.lore : [])
+    .map((e) => ({ title: text(e?.title, 60), text: text(e?.text, 4000) }))
+    .filter((e) => e.text)
+    .slice(0, 40);
+  if (lore.length) out.lore = lore;
+  return out;
+}
+// The same notes read the same whatever order the cards were written in.
+const sheetKey = (sheet) => JSON.stringify(sheet, (k, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : v));
+/** The setup with its notes, for what reads a chat's setup besides the chat itself: casting voices, drawing. */
+const fullSetup = (s) => [s.scenario || "", sheetText(s.sheet, castNames(s))].filter(Boolean).join("\n\n");
+
+// What the dialog holds of the cards, by name: a card stays while its name is off the list, and comes back with it.
+let setupCards = new Map();
+
+function drawCards() {
+  const names = readNames($("setup-names").value);
+  $("setup-cards").innerHTML = names.length
+    ? names
+        .map(
+          (n) =>
+            `<fieldset class="card" data-name="${escapeHtml(n)}"><legend>${escapeHtml(n)}</legend>` +
+            CARD_FIELDS.map(([key, label, hint]) => `<label>${label}<textarea rows="2" maxlength="2000" data-card="${key}" placeholder="${escapeHtml(hint)}"></textarea></label>`).join("") +
+            `</fieldset>`,
+        )
+        .join("")
+    : `<small>위에 등장인물 이름을 적으면 인물마다 카드가 생깁니다.</small>`;
+  for (const box of $("setup-cards").querySelectorAll(".card")) for (const t of box.querySelectorAll("textarea")) t.value = setupCards.get(box.dataset.name)?.[t.dataset.card] || "";
+}
+const readLore = () => [...$("setup-lore").querySelectorAll(".card")].map((box) => ({ title: box.querySelector('[data-lore="title"]').value, text: box.querySelector('[data-lore="text"]').value }));
+function drawLore(list) {
+  $("setup-lore").innerHTML = list
+    .map(
+      () =>
+        `<div class="card"><input type="text" maxlength="60" data-lore="title" placeholder="제목 (예: 이 도시의 규칙)">` +
+        `<textarea rows="3" maxlength="4000" data-lore="text" placeholder="내용"></textarea><button type="button" class="link" data-lore-del>이 항목 지우기</button></div>`,
+    )
+    .join("");
+  [...$("setup-lore").querySelectorAll(".card")].forEach((box, i) => {
+    box.querySelector('[data-lore="title"]').value = list[i].title || "";
+    box.querySelector('[data-lore="text"]').value = list[i].text || "";
+  });
+}
+/** The notes as the dialog has them now. */
+function readSheet() {
+  const cast = {};
+  for (const name of readNames($("setup-names").value)) if (setupCards.has(name)) cast[name] = setupCards.get(name);
+  for (const [name, card] of setupCards) if (!Object.hasOwn(cast, name)) cast[name] = card;
+  return cleanSheet({ goal: $("setup-goal").value, mood: $("setup-mood").value, style: $("setup-style").value, cast, lore: readLore() });
+}
+function drawSheetCounts(sheet, names) {
+  const n = (count) => (count ? `· ${count}` : "");
+  $("setup-dir-count").textContent = n(SHEET_FIELDS.filter((k) => sheet[k]).length);
+  $("setup-cast-count").textContent = n(names.filter((name) => sheet.cast && Object.hasOwn(sheet.cast, name)).length);
+  $("setup-lore-count").textContent = n(sheet.lore?.length || 0);
+}
+
 // What the chat was started with can be read here and written again. The chat
 // goes on under the new text from the next reply; what was said stays as it is.
 function openSetup() {
@@ -815,12 +900,21 @@ function openSetup() {
   $("setup-title").value = s.name || "";
   $("setup-names").value = (s.names || []).join(", ");
   $("setup-scene").value = s.scenario || "";
+  const sheet = cleanSheet(s.sheet);
+  for (const key of SHEET_FIELDS) $(`setup-${key}`).value = sheet[key] || "";
+  setupCards = new Map(Object.entries(sheet.cast || {}).map(([name, card]) => [name, { ...card }]));
+  drawCards();
+  drawLore(sheet.lore || []);
+  drawSheetCounts(sheet, s.names || []);
+  for (const id of ["setup-dir", "setup-cast", "setup-lorebook"]) $(id).open = false;
   $("setup-system").textContent = s.system || "";
   $("setup-note").textContent = "";
   $("dlg-setup").showModal();
 }
-const setupChanged = (s) =>
-  $("setup-title").value.trim() !== (s.name || "") || readNames($("setup-names").value).join("\n") !== (s.names || []).join("\n") || $("setup-scene").value.trim() !== (s.scenario || "").trim();
+// What the model is given: the setup text, the names and the notes. The title is not part of it.
+const briefChanged = (s) =>
+  readNames($("setup-names").value).join("\n") !== (s.names || []).join("\n") || $("setup-scene").value.trim() !== (s.scenario || "").trim() || sheetKey(readSheet()) !== sheetKey(cleanSheet(s.sheet));
+const setupChanged = (s) => $("setup-title").value.trim() !== (s.name || "") || briefChanged(s);
 
 async function saveSetup() {
   const s = state.current;
@@ -832,15 +926,22 @@ async function saveSetup() {
   if (!setupChanged(s)) return (note.textContent = "고친 내용이 없습니다.");
   const names = readNames($("setup-names").value);
   const added = names.filter((n) => !(s.names || []).includes(n));
+  const sheet = readSheet();
+  // The next thing the user says carries a word that the setup changed, so the chat so far does not outweigh it.
+  if (briefChanged(s) && s.messages.length) s.revise = s.messages.at(-1).role === "user" ? s.messages.length - 1 : s.messages.length;
+  if (Object.keys(sheet).length) s.sheet = sheet;
+  else delete s.sheet;
   s.name = $("setup-title").value.trim().slice(0, 40) || names.join(", ") || setup.replace(/\s+/g, " ").slice(0, 24);
   s.names = names;
   s.leadName = names[0] || "상대";
   s.scenario = setup;
   // With the length and tone the chat was started with: what was changed since rides on the notes, as before.
-  s.system = buildSystem(setup, { names, ...s.opts });
+  s.system = buildSystem(setup, { names, ...s.opts, sheet });
   await saveSession(s);
   $("setup-title").value = s.name;
   $("setup-names").value = names.join(", ");
+  drawCards();
+  drawSheetCounts(sheet, names);
   $("setup-system").textContent = s.system;
   note.textContent = "저장했습니다. 다음 답부터 적용됩니다.";
   renderSessions();
@@ -863,6 +964,28 @@ $("new-scene-last").onclick = () => {
 };
 $("btn-setup").onclick = openSetup;
 $("setup-save").onclick = saveSetup;
+$("setup-names").addEventListener("change", drawCards);
+$("setup-cards").addEventListener("input", (e) => {
+  const box = e.target.closest(".card");
+  if (!box || !e.target.dataset.card) return;
+  const card = setupCards.get(box.dataset.name) || {};
+  card[e.target.dataset.card] = e.target.value;
+  setupCards.set(box.dataset.name, card);
+});
+$("setup-lore-add").onclick = () => {
+  const list = readLore();
+  if (list.length >= 40) return ($("setup-note").textContent = "로어북 항목은 40개까지입니다.");
+  drawLore([...list, { title: "", text: "" }]);
+  $("setup-lore").lastElementChild?.querySelector("input")?.focus();
+};
+$("setup-lore").addEventListener("click", (e) => {
+  if (!e.target.matches("[data-lore-del]")) return;
+  const at = [...$("setup-lore").children].indexOf(e.target.closest(".card"));
+  const list = readLore();
+  if (at < 0 || ((list[at].title.trim() || list[at].text.trim()) && !confirm("이 항목을 지울까요?"))) return;
+  list.splice(at, 1);
+  drawLore(list);
+});
 $("setup-close").onclick = () => {
   const s = state.current;
   if (s && setupChanged(s) && !confirm("고친 내용을 저장하지 않고 닫을까요?")) return;
@@ -1104,6 +1227,8 @@ function readChat(raw) {
       return { ...(Object.keys(faces).length ? { faces } : {}), ...(Object.keys(shots).length ? { shots } : {}) };
     })(),
     ...(Object.keys(voices).length ? { voices } : {}),
+    ...(Object.keys(cleanSheet(raw.sheet)).length ? { sheet: cleanSheet(raw.sheet) } : {}),
+    ...(Number.isInteger(raw.revise) && raw.revise >= 0 && raw.revise < 1e6 ? { revise: raw.revise } : {}),
     ...(raw.cast && typeof raw.cast === "object"
       ? {
           cast: {
@@ -1637,7 +1762,7 @@ async function illustrate(s, end) {
     const asked = before >= 0 ? parts(s, before)[0] : "";
     const style = String(state.settings.imageStyle || "").trim().slice(0, 200);
     const content =
-      `<setup>\n${(s.scenario || "").slice(0, 6000)}\n</setup>\n<characters>${names.join(", ")}</characters>\n` +
+      `<setup>\n${fullSetup(s).slice(0, 8000)}\n</setup>\n<characters>${names.join(", ")}</characters>\n` +
       `<user_message>\n${asked.slice(0, 2000)}\n</user_message>\n<reply>\n${reply.slice(0, 6000)}\n</reply>` +
       (style ? `\n<style>${style}</style>` : "");
     // No brief (the model would not write one, or could not be reached): the reply itself is what the picture is asked from.

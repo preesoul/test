@@ -130,6 +130,12 @@ dialog details summary { cursor: pointer; color: var(--muted); font-size: 13px; 
 .trace.think div { color: var(--muted); font-size: 13px; padding: 4px 0 2px 14px; white-space: normal; }
 #dlg-setup pre { white-space: pre-wrap; word-break: break-word; font: inherit; font-size: 13px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; max-height: 40vh; overflow-y: auto; margin: 6px 0; }
 #dlg-setup details pre { color: var(--muted); }
+#dlg-setup details > * + * { margin-top: 8px; }
+#dlg-setup details > summary span { color: var(--accent, inherit); }
+#setup-cards, #setup-lore { display: flex; flex-direction: column; gap: 10px; }
+#dlg-setup .card { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+#dlg-setup .card legend { padding: 0 6px; font-size: 13px; color: var(--text); }
+#dlg-setup .card .link { align-self: flex-end; }
 #btn-setup { padding-left: 10px; padding-right: 10px; }
 
 /* voices */
