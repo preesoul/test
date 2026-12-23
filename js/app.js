@@ -1,13 +1,13 @@
 // The page: sessions, the chat log, the dialogs.
 
-import { buildSystem, directorNote, sheetText } from "./prompt.js?v=20165decae";
-import { makeClient, listModels, runTurn, askOnce, explain, DEFAULT_MODEL } from "./api.js?v=20165decae";
-import * as voice from "./voice.js?v=20165decae";
-import { castVoices } from "./cast.js?v=20165decae";
-import * as gemini from "./gemini.js?v=20165decae";
-import * as picture from "./picture.js?v=20165decae";
-import * as imagegen from "./imagegen.js?v=20165decae";
-import * as sync from "./sync.js?v=20165decae";
+import { buildSystem, directorNote, sheetText } from "./prompt.js?v=fbc5ac2681";
+import { makeClient, listModels, runTurn, askOnce, explain, DEFAULT_MODEL } from "./api.js?v=fbc5ac2681";
+import * as voice from "./voice.js?v=fbc5ac2681";
+import { castVoices } from "./cast.js?v=fbc5ac2681";
+import * as gemini from "./gemini.js?v=fbc5ac2681";
+import * as picture from "./picture.js?v=fbc5ac2681";
+import * as imagegen from "./imagegen.js?v=fbc5ac2681";
+import * as sync from "./sync.js?v=fbc5ac2681";
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = "barp.settings";
@@ -332,7 +332,7 @@ function renderChat() {
       const shots = (s.shots?.[t.end] || []).filter(picture.isPictureId);
       const pics = shots.length ? `<div class="shots">${shots.map((id) => `<img class="shot" alt="" data-pic="${id}" data-id="${id}" data-at="${t.end}">`).join("")}</div>` : "";
       const draw = drawable ? `<button type="button" class="draw" data-draw="${t.end}" title="이 답의 장면을 그림으로 만듭니다">🖼</button>` : "";
-      const il = illus.get(illusKey(s, t));
+      const il = illus.get(s.messages[t.end]);
       const drawing = il?.state === "drawing" ? `<div class="status">삽화 그리는 중…</div>` : il?.state === "failed" ? `<div class="warn">삽화를 그리지 못했습니다: ${escapeHtml(il.text)}</div>` : "";
       el.innerHTML = botHtml(s, t.texts, pics + drawing + warn + usageLine(u) + draw, t.thoughts);
     } else {
@@ -849,6 +849,8 @@ const fullSetup = (s) => [s.scenario || "", sheetText(s.sheet, castNames(s))].fi
 
 // What the dialog holds of the cards, by name: a card stays while its name is off the list, and comes back with it.
 let setupCards = new Map();
+// The chat the dialog was opened on, as it was then.
+let setupOf = null;
 
 function drawCards() {
   const names = readNames($("setup-names").value);
@@ -897,6 +899,7 @@ function drawSheetCounts(sheet, names) {
 function openSetup() {
   const s = state.current;
   if (!s || $("dlg-setup").open) return;
+  setupOf = s;
   $("setup-title").value = s.name || "";
   $("setup-names").value = (s.names || []).join(", ");
   $("setup-scene").value = s.scenario || "";
@@ -921,6 +924,8 @@ async function saveSetup() {
   const note = $("setup-note");
   if (!s) return;
   if (state.busy || casting.has(s.id)) return (note.textContent = "답을 받거나 음성을 배정하는 중입니다. 끝난 뒤에 저장해 주세요.");
+  // Another device's copy took this chat's place while the dialog was open: what is typed here was written over the older one.
+  if (s !== setupOf) return (note.textContent = "창을 연 뒤에 이 대화가 다른 기기의 내용으로 바뀌었습니다. 고친 내용을 복사해 두고, 창을 닫았다 다시 열어서 저장해 주세요.");
   const setup = $("setup-scene").value.trim();
   if (!setup) return (note.textContent = "상황과 인물 설정은 비울 수 없습니다.");
   if (!setupChanged(s)) return (note.textContent = "고친 내용이 없습니다.");
@@ -931,7 +936,7 @@ async function saveSetup() {
   if (briefChanged(s) && s.messages.length) s.revise = s.messages.at(-1).role === "user" ? s.messages.length - 1 : s.messages.length;
   if (Object.keys(sheet).length) s.sheet = sheet;
   else delete s.sheet;
-  s.name = $("setup-title").value.trim().slice(0, 40) || names.join(", ") || setup.replace(/\s+/g, " ").slice(0, 24);
+  s.name = $("setup-title").value.trim().slice(0, 200) || names.join(", ") || setup.replace(/\s+/g, " ").slice(0, 24);
   s.names = names;
   s.leadName = names[0] || "상대";
   s.scenario = setup;
@@ -964,6 +969,11 @@ $("new-scene-last").onclick = () => {
 };
 $("btn-setup").onclick = openSetup;
 $("setup-save").onclick = saveSetup;
+// Esc asks as the button does.
+$("dlg-setup").addEventListener("cancel", (e) => {
+  const s = state.current;
+  if (s && setupChanged(s) && !confirm("고친 내용을 저장하지 않고 닫을까요?")) e.preventDefault();
+});
 $("setup-names").addEventListener("change", drawCards);
 $("setup-cards").addEventListener("input", (e) => {
   const box = e.target.closest(".card");
@@ -1730,12 +1740,9 @@ const ILLUSTRATOR =
   "WHO: <the one listed character most in view, named exactly as listed, or none>\n" +
   "<one paragraph, under 120 words, describing the picture>";
 
-// What is being drawn or could not be, by reply: {state: "drawing" | "failed", text}. Not kept beyond this page.
-const illus = new Map();
-const illusKey = (s, turn) => {
-  const text = turn.texts.join("\n\n");
-  return `${s.id}:${turn.end}:${text.length}:${text.slice(0, 40)}`;
-};
+// What is being drawn or could not be, by the reply's own last message: {state: "drawing" | "failed", text}.
+// Not kept beyond this page. A reply written again is another message, even where it reads the same.
+const illus = new WeakMap();
 const autoImage = () => state.settings.freeAutoImage === true && !!imagegen.imageKey(state.settings);
 
 /** One answer from the chat's own model. */
@@ -1749,8 +1756,15 @@ async function illustrate(s, end) {
   const turn = turns(s).find((t) => t.kind === "bot" && t.end === end);
   const reply = turn ? turn.texts.join("\n\n") : "";
   if (!reply.trim()) return;
-  const key = illusKey(s, turn);
+  const key = s.messages[end];
   if (illus.get(key)?.state === "drawing") return;
+  // The chat as it stands now, while it still holds this reply: the same message where the chat is the one this began in,
+  // the same words in the same place where another device's copy has taken its place.
+  const live = () => {
+    const now = sameChat(s);
+    const there = now && turns(now).find((t) => t.kind === "bot" && t.end === end);
+    return there && there.texts.join("\n\n") === reply && (now !== s || now.messages[end] === key) ? now : null;
+  };
   const show = () => {
     if (state.current?.id === s.id && !state.busy) renderChat();
   };
@@ -1766,12 +1780,19 @@ async function illustrate(s, end) {
       `<user_message>\n${asked.slice(0, 2000)}\n</user_message>\n<reply>\n${reply.slice(0, 6000)}\n</reply>` +
       (style ? `\n<style>${style}</style>` : "");
     // No brief (the model would not write one, or could not be reached): the reply itself is what the picture is asked from.
-    const wrote = await writeOnce(ILLUSTRATOR, content).catch(() => "");
-    let who = (/^\s*WHO:\s*(.+?)\s*$/im.exec(wrote)?.[1] || "").trim();
-    const brief = wrote.replace(/^\s*WHO:.*$/im, "").trim().slice(0, 2000) || reply.replace(/\s+/g, " ").trim().slice(0, 1200);
-    const faced = (name) => names.includes(name) && !!s.faces && Object.hasOwn(s.faces, name) && picture.isPictureId(s.faces[name]);
-    if (!faced(who)) who = speakerParts(s, reply).map((p) => p.who.name).find(faced) || "";
-    const reference = who ? await picture.pictureBase64(s.faces[who]) : null;
+    const wrote = String((await writeOnce(ILLUSTRATOR, content).catch(() => "")) || "").slice(0, 4000);
+    // The chat may have moved on while the brief was written: nothing is asked for a reply that is gone,
+    // and who is in the chat is read again, since the setup may have been rewritten meanwhile.
+    const cur = live();
+    if (!cur) return;
+    const line = /^[ \t]*WHO:[ \t]*([^\n]*)$/im.exec(wrote);
+    const brief = wrote.replace(/^[ \t]*WHO:[^\n]*$/im, "").trim().slice(0, 2000) || reply.replace(/\s+/g, " ").trim().slice(0, 1200);
+    const cast = castNames(cur);
+    const faced = (name) => cast.includes(name) && !!cur.faces && Object.hasOwn(cur.faces, name) && picture.isPictureId(cur.faces[name]);
+    // The brief says who is in view, or that nobody is. With no word of it, whoever speaks in the reply.
+    const named = line ? line[1].trim() : "";
+    const who = line ? (faced(named) ? named : "") : speakerParts(cur, reply).map((p) => p.who.name).find(faced) || "";
+    const reference = who ? await picture.pictureBase64(cur.faces[who]) : null;
     const blob = await imagegen.makeImage(state.settings, {
       prompt: (reference ? `The attached picture shows the character ${who}. Keep this character's face, hair and look as in the picture.\n\n` : "") + brief + (style && !brief.includes(style) ? `\n\nStyle: ${style}` : ""),
       reference,
@@ -1779,9 +1800,8 @@ async function illustrate(s, end) {
     });
     const id = await picture.keepPicture(await picture.shrink(blob));
     // Only under the reply it was drawn for: that reply may have been undone or written again meanwhile.
-    const now = sameChat(s);
-    const still = now && turns(now).find((t) => t.kind === "bot" && t.end === end);
-    if (!still || still.texts.join("\n\n") !== reply) return;
+    const now = live();
+    if (!now) return;
     const list = ((now.shots ??= {})[end] ??= []);
     if (!list.includes(id) && list.length < SHOTS_MAX) list.push(id);
     await saveSession(now);
