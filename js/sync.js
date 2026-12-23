@@ -78,7 +78,7 @@ export async function unseal(key, bytes) {
   try {
     plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes.subarray(MAGIC.length, MAGIC.length + IV) }, key, bytes.subarray(MAGIC.length + IV));
   } catch {
-    throw new SyncError("암호가 저장소에 있는 대화와 맞지 않습니다. 저장소의 암호는 맨 처음 맞춘 기기에서 정해졌습니다. 그 기기의 설정에서 \"암호 보기\"로 글자를 확인해 똑같이 넣어 주세요.", "pass");
+    throw new SyncError("암호가 저장소에 있는 대화와 맞지 않습니다. 저장소의 암호는 맨 처음 맞춘 기기에서 정해졌습니다. 그 기기의 설정에서 \"암호 보기\"로 글자를 확인해 똑같이 넣어 주세요. 처음 암호를 잘못 정했다면, 대화가 들어 있는 기기에서 새 암호를 넣고 \"이 암호로 다시 정하기\"를 누르면 됩니다.", "pass");
   }
   return JSON.parse(dec.decode(plain));
 }

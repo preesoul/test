@@ -1,13 +1,13 @@
 // The page: sessions, the chat log, the dialogs.
 
-import { buildSystem, directorNote, sheetText } from "./prompt.js?v=42af126736";
-import { makeClient, listModels, runTurn, askOnce, explain, DEFAULT_MODEL } from "./api.js?v=42af126736";
-import * as voice from "./voice.js?v=42af126736";
-import { castVoices } from "./cast.js?v=42af126736";
-import * as gemini from "./gemini.js?v=42af126736";
-import * as picture from "./picture.js?v=42af126736";
-import * as imagegen from "./imagegen.js?v=42af126736";
-import * as sync from "./sync.js?v=42af126736";
+import { buildSystem, directorNote, sheetText } from "./prompt.js?v=5080770229";
+import { makeClient, listModels, runTurn, askOnce, explain, DEFAULT_MODEL } from "./api.js?v=5080770229";
+import * as voice from "./voice.js?v=5080770229";
+import { castVoices } from "./cast.js?v=5080770229";
+import * as gemini from "./gemini.js?v=5080770229";
+import * as picture from "./picture.js?v=5080770229";
+import * as imagegen from "./imagegen.js?v=5080770229";
+import * as sync from "./sync.js?v=5080770229";
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = "barp.settings";
@@ -1737,6 +1737,63 @@ $("set-sync-now").onclick = async () => {
   if (moved) note.textContent = `${moved} ${note.textContent}`;
 };
 $("set-sync-repo").addEventListener("change", drawSyncHelp);
+/**
+ * The passphrase set anew: what the repository holds is taken away (it was sealed with the old one), and this
+ * browser's chats are sent again under the new one. A chat that is only on another device is sent from there,
+ * once the new passphrase is entered there.
+ */
+async function syncRekey() {
+  const repo = sync.repoIn(state.settings.freeSyncRepo);
+  const hub = sync.remote({ base: state.settings.freeSyncBase, repo, token: state.settings.freeSyncToken });
+  if (!(await hub.check()).private) throw new sync.SyncError("저장소가 공개로 돼 있습니다. GitHub에서 비공개(Private)로 바꾼 뒤 다시 해 주세요.", "repo");
+  let removed = 0;
+  // A long listing is cut short, so each folder is emptied until it lists nothing.
+  for (const dir of ["chats", "pics", "gone"]) {
+    for (let round = 0; round < 50; round++) {
+      const root = await hub.list("");
+      if (!root.get(dir)?.dir) break;
+      const files = [...(await hub.list(dir))].filter(([, f]) => !f.dir);
+      if (!files.length) break;
+      for (const [name, f] of files) {
+        await hub.remove(`${dir}/${name}`, f.sha);
+        removed++;
+      }
+    }
+  }
+  const root = await hub.list("");
+  if (root.has("key.bin")) await hub.remove("key.bin", root.get("key.bin").sha);
+  // Nothing this browser remembered of the repository holds any more.
+  for (const k of [SYNC_STATE, `${SYNC_STATE}.gone`, `${SYNC_STATE}.back`]) localStorage.removeItem(k);
+  Object.assign(sync_, { key: null, keyOf: "", verified: "" });
+  return removed;
+}
+$("set-sync-rekey").onclick = async () => {
+  takeSyncFields();
+  const note = $("set-sync-note");
+  if (state.settings.freeSync !== true) return (note.textContent = "먼저 \"이 기기에서 자동으로 이어 가기\"를 켜 주세요.");
+  if (state.settings.freeSyncToken && state.settings.freeSyncPass) {
+    note.textContent = "저장소를 확인하는 중…";
+    const found = await syncDoctor();
+    if (found.say) return saveSettings(), (note.textContent = found.say);
+  }
+  saveSettings();
+  if (!syncOn()) return (note.textContent = syncLacks());
+  const mine = state.sessions.length;
+  if (!confirm(`저장소(${sync.repoIn(state.settings.freeSyncRepo)})에 올라가 있는 대화를 모두 지우고, 이 기기에 있는 대화 ${mine}개를 지금 칸에 적힌 암호로 다시 올립니다.\n\n다른 기기에만 있는 대화는 그 기기에서 새 암호를 넣고 맞추면 다시 올라갑니다.${mine ? "" : "\n\n이 기기에는 대화가 없습니다. 대화가 들어 있는 기기에서 하는 쪽이 안전합니다."}\n\n계속할까요?`)) return;
+  $("set-sync-rekey").disabled = true;
+  try {
+    clearTimeout(sync_.timer);
+    if (sync_.running) await sync_.running;
+    note.textContent = "저장소를 비우는 중…";
+    await syncRekey();
+    await syncNow();
+    if (!/실패/.test(note.textContent)) note.textContent = `암호를 다시 정했습니다. ${note.textContent}`;
+  } catch (err) {
+    note.textContent = `암호 다시 정하기 실패: ${err?.message || String(err)} 다시 눌러 주세요.`;
+  } finally {
+    $("set-sync-rekey").disabled = false;
+  }
+};
 $("set-sync-pass-show").onclick = () => {
   const shown = $("set-sync-pass").classList.toggle("veil") === false;
   $("set-sync-pass-show").textContent = shown ? "암호 가리기" : "암호 보기";
