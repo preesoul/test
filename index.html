@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>test</title>
-  <link rel="stylesheet" href="css/style.css?v=6a6b877e06">
+  <link rel="stylesheet" href="css/style.css?v=ca8853a972">
 </head>
 <body>
 <div id="app">
@@ -32,7 +32,7 @@
         <div id="chat-title"></div>
         <div id="chat-sub"></div>
       </div>
-      <button id="btn-setup" title="이 대화를 시작할 때 쓴 설정을 봅니다" aria-label="이 대화의 설정 보기">ⓘ</button>
+      <button id="btn-setup" title="이 대화를 시작할 때 쓴 설정을 보고 고칩니다" aria-label="이 대화의 설정 보고 고치기">ⓘ</button>
       <button id="btn-voices" title="이 대화의 인물별 음성을 보고 고칩니다" aria-label="이 대화의 음성" hidden>🎙</button>
       <button id="btn-regen" title="마지막 답을 지우고 다시 받습니다">다시 생성</button>
       <button id="btn-undo" title="마지막으로 주고받은 한 쌍을 지웁니다">되돌리기</button>
@@ -81,7 +81,7 @@
     </label>
     <label>Gemini API 키 (Gemini 모델로 대화할 때만)
       <input id="set-gemini-key" type="password" autocomplete="off" spellcheck="false" placeholder="AIza…">
-      <small>Google AI Studio에서 받은 키입니다. 이 브라우저에만 저장되고 Gemini API로만 전송됩니다. 이미지 생성의 Gemini 키 칸을 비워 두면 이 키를 같이 씁니다.</small>
+      <small>Google AI Studio에서 받은 키입니다. 이 브라우저에만 저장되고 Gemini API로만 전송됩니다. 이미지 생성의 Gemini 키 칸을 비워 두면 이 키를 같이 씁니다 (고급에서 두 주소를 서로 다르게 바꾼 경우는 제외).</small>
     </label>
     <label>모델
       <div class="row">
@@ -251,13 +251,25 @@
 <dialog id="dlg-setup">
   <form method="dialog">
     <h2>이 대화의 설정</h2>
-    <h3>시작할 때 쓴 내용</h3>
-    <pre id="setup-text"></pre>
+    <label>제목
+      <input id="setup-title" type="text" maxlength="40">
+    </label>
+    <label>등장인물 이름
+      <input id="setup-names" type="text" maxlength="120" placeholder="쉼표로 구분. 예: 서윤, 도현">
+    </label>
+    <label>상황과 인물 설정
+      <textarea id="setup-scene" rows="14"></textarea>
+      <small>고쳐서 저장하면 다음 답부터 적용됩니다. 이미 주고받은 대화는 그대로 남습니다. 이름을 바꾼 인물의 프로필 사진과 음성은 새 이름으로 다시 정해야 합니다.</small>
+    </label>
     <details>
-      <summary>모델에 들어간 전체 프롬프트</summary>
+      <summary>모델에 들어가는 전체 프롬프트</summary>
       <pre id="setup-system"></pre>
     </details>
-    <div class="row end"><button class="primary">닫기</button></div>
+    <p id="setup-note" class="status"></p>
+    <div class="row end">
+      <button type="button" id="setup-close">닫기</button>
+      <button type="button" id="setup-save" class="primary">저장</button>
+    </div>
   </form>
 </dialog>
 
@@ -349,6 +361,6 @@
   </form>
 </dialog>
 
-<script type="module" src="js/app.js?v=6a6b877e06"></script>
+<script type="module" src="js/app.js?v=ca8853a972"></script>
 </body>
 </html>

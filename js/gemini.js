@@ -14,8 +14,10 @@ export const GEMINI_MODELS = [
   { id: "gemini-4-carbon", name: "Gemini 4 Carbon", price: "입력 $4 · 출력 $20" },
 ];
 export const isGemini = (model) => typeof model === "string" && /^gemini-[\w.-]+$/.test(model);
-/** The key for chat: the one given for chat, else the one given for images. */
-export const geminiKey = (settings) => settings.geminiKey || settings.imageKeyGemini || "";
+/** Whether chat and pictures go to the same address, so that one key may serve both. */
+export const sameGeminiHost = (settings) => String(settings.geminiBase || "").trim().replace(/\/+$/, "") === String(settings.imageBaseGemini || "").trim().replace(/\/+$/, "");
+/** The key for chat: the one given for chat, else the one given for images when both go to the same address. */
+export const geminiKey = (settings) => settings.geminiKey || (sameGeminiHost(settings) ? settings.imageKeyGemini : "") || "";
 
 // Thinking and the answer share this.
 const MAX_TOKENS = 32000;
@@ -37,6 +39,7 @@ export class GeminiError extends Error {
 export function toContents(messages) {
   const out = [];
   for (const m of messages) {
+    if (!m) continue;
     const role = m.role === "assistant" ? "model" : "user";
     const text =
       typeof m.content === "string"
@@ -79,17 +82,22 @@ async function failure(response) {
 
 const pause = (ms, signal) =>
   new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(new DOMException("Aborted", "AbortError"));
     const timer = setTimeout(resolve, ms);
     signal?.addEventListener("abort", () => (clearTimeout(timer), reject(new DOMException("Aborted", "AbortError"))), { once: true });
   });
 
 const count = (n) => (Number.isFinite(Number(n)) && Number(n) > 0 ? Number(n) : 0);
 
-/** Reads a stream of server-sent events, handing each event's data to `each` as parsed JSON. */
+/**
+ * Reads a stream of server-sent events, handing each event's data to `each` as parsed JSON.
+ * Answers how many events could not be read: what they held is missing from the answer.
+ */
 async function readEvents(response, each) {
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+  let unread = 0;
   const take = (raw) => {
     const data = raw
       .split(/\r?\n/)
@@ -101,6 +109,7 @@ async function readEvents(response, each) {
     try {
       value = JSON.parse(data);
     } catch {
+      unread++;
       return;
     }
     each(value);
@@ -115,6 +124,7 @@ async function readEvents(response, each) {
     }
   }
   if (buffer.trim()) take(buffer);
+  return unread;
 }
 
 /** One short answer to one question, not streamed. */
@@ -199,10 +209,11 @@ export async function runTurn({ key, base, model, effort, system, messages, show
     let usage = null;
     let version = "";
     let failed = null;
+    let unread = 0;
     try {
-      await readEvents(response, (chunk) => {
+      unread = await readEvents(response, (chunk) => {
         if (chunk?.error) {
-          failed = new GeminiError(`Gemini 오류: ${String(chunk.error.message || chunk.error.code || "").slice(0, 300)}`);
+          failed = new GeminiError(`Gemini 오류: ${String(chunk.error.message || chunk.error.code || "내용 없음").slice(0, 300)}`);
           return;
         }
         if (typeof chunk?.promptFeedback?.blockReason === "string") blocked = chunk.promptFeedback.blockReason;
@@ -243,6 +254,7 @@ export async function runTurn({ key, base, model, effort, system, messages, show
     let note = "";
     if (finish === "MAX_TOKENS") note = "답이 길이 한도에서 잘렸습니다.";
     else if (finish !== "STOP") note = `Gemini가 답을 도중에 멈췄습니다 (${why(finish)}).`;
+    if (unread) note = `${note} 받는 중에 읽지 못한 조각이 있어 답의 일부가 빠졌을 수 있습니다.`.trim();
 
     const cached = count(usage?.cachedContentTokenCount);
     messages.push({ role: "assistant", content: [...(thought.trim() ? [{ type: "thought", text: thought }] : []), { type: "text", text }] });

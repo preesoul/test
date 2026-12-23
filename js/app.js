@@ -1,13 +1,13 @@
 // The page: sessions, the chat log, the dialogs.
 
-import { buildSystem, directorNote } from "./prompt.js?v=6a6b877e06";
-import { makeClient, listModels, runTurn, askOnce, explain, DEFAULT_MODEL } from "./api.js?v=6a6b877e06";
-import * as voice from "./voice.js?v=6a6b877e06";
-import { castVoices } from "./cast.js?v=6a6b877e06";
-import * as gemini from "./gemini.js?v=6a6b877e06";
-import * as picture from "./picture.js?v=6a6b877e06";
-import * as imagegen from "./imagegen.js?v=6a6b877e06";
-import * as sync from "./sync.js?v=6a6b877e06";
+import { buildSystem, directorNote } from "./prompt.js?v=ca8853a972";
+import { makeClient, listModels, runTurn, askOnce, explain, DEFAULT_MODEL } from "./api.js?v=ca8853a972";
+import * as voice from "./voice.js?v=ca8853a972";
+import { castVoices } from "./cast.js?v=ca8853a972";
+import * as gemini from "./gemini.js?v=ca8853a972";
+import * as picture from "./picture.js?v=ca8853a972";
+import * as imagegen from "./imagegen.js?v=ca8853a972";
+import * as sync from "./sync.js?v=ca8853a972";
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = "barp.settings";
@@ -687,7 +687,9 @@ const chatReady = () => !!(chatGemini() ? gemini.geminiKey(state.settings) : sta
 
 function fillModels(chosen = chatGemini() || state.settings.model) {
   const sel = $("set-model");
-  const models = state.settings.models?.length ? state.settings.models : DEFAULT_MODELS;
+  // An id that reads as a Gemini model would be sent to Google, whatever list it came from: it is not offered as a Claude model.
+  const listed = (state.settings.models || []).filter((m) => !gemini.isGemini(m.id));
+  const models = listed.length ? listed : DEFAULT_MODELS;
   const claude = gemini.isGemini(chosen) || models.some((m) => m.id === chosen) ? models : [{ id: chosen, name: chosen }, ...models];
   const others = gemini.GEMINI_MODELS.some((m) => m.id === chosen) || !gemini.isGemini(chosen) ? gemini.GEMINI_MODELS : [{ id: chosen, name: chosen, price: "" }, ...gemini.GEMINI_MODELS];
   sel.innerHTML =
@@ -768,12 +770,14 @@ function openNew() {
   $("dlg-new").showModal();
 }
 
+// Names as the reply will carry them: no colon or asterisk, short enough to read as a name.
+const cleanName = (n) => n.normalize("NFC").replace(/[:：*()[\]]/g, "").trim().slice(0, 24);
+const readNames = (text) => [...new Set(String(text).split(/[,，、]/).map(cleanName).filter(Boolean))].slice(0, 12);
+
 async function createSession() {
   const setup = $("new-scene").value.trim();
   if (!setup) return;
-  // Names as the reply will carry them: no colon or asterisk, short enough to read as a name.
-  const clean = (n) => n.normalize("NFC").replace(/[:：*()[\]]/g, "").trim().slice(0, 24);
-  const names = [...new Set($("new-names").value.split(/[,，、]/).map(clean).filter(Boolean))].slice(0, 12);
+  const names = readNames($("new-names").value);
   const opts = { length: state.settings.length, tone: state.settings.tone };
   state.settings.lastFree = setup;
   saveSettings();
@@ -803,12 +807,48 @@ async function createSession() {
   if ($("new-first").checked) send("(장면 시작. 설정에 적힌 상황에서 상대 쪽이 먼저 시작한다.)");
 }
 
+// What the chat was started with can be read here and written again. The chat
+// goes on under the new text from the next reply; what was said stays as it is.
 function openSetup() {
   const s = state.current;
   if (!s || $("dlg-setup").open) return;
-  $("setup-text").textContent = s.scenario || "(적은 내용 없음)";
+  $("setup-title").value = s.name || "";
+  $("setup-names").value = (s.names || []).join(", ");
+  $("setup-scene").value = s.scenario || "";
   $("setup-system").textContent = s.system || "";
+  $("setup-note").textContent = "";
   $("dlg-setup").showModal();
+}
+const setupChanged = (s) =>
+  $("setup-title").value.trim() !== (s.name || "") || readNames($("setup-names").value).join("\n") !== (s.names || []).join("\n") || $("setup-scene").value.trim() !== (s.scenario || "").trim();
+
+async function saveSetup() {
+  const s = state.current;
+  const note = $("setup-note");
+  if (!s) return;
+  if (state.busy || casting.has(s.id)) return (note.textContent = "답을 받거나 음성을 배정하는 중입니다. 끝난 뒤에 저장해 주세요.");
+  const setup = $("setup-scene").value.trim();
+  if (!setup) return (note.textContent = "상황과 인물 설정은 비울 수 없습니다.");
+  if (!setupChanged(s)) return (note.textContent = "고친 내용이 없습니다.");
+  const names = readNames($("setup-names").value);
+  const added = names.filter((n) => !(s.names || []).includes(n));
+  s.name = $("setup-title").value.trim().slice(0, 40) || names.join(", ") || setup.replace(/\s+/g, " ").slice(0, 24);
+  s.names = names;
+  s.leadName = names[0] || "상대";
+  s.scenario = setup;
+  // With the length and tone the chat was started with: what was changed since rides on the notes, as before.
+  s.system = buildSystem(setup, { names, ...s.opts });
+  await saveSession(s);
+  $("setup-title").value = s.name;
+  $("setup-names").value = names.join(", ");
+  $("setup-system").textContent = s.system;
+  note.textContent = "저장했습니다. 다음 답부터 적용됩니다.";
+  renderSessions();
+  renderChat();
+  // A character who is new here gets a voice, as at the start; the others keep theirs.
+  if (added.length && voiceOn() && state.settings.freeCast !== false && state.settings.apiKey) {
+    for (const name of added) if (sameChat(s) === s && !s.voices?.[name]?.id) await cast(s, { only: name }).catch(() => {});
+  }
 }
 
 // --- wiring ------------------------------------------------------------------
@@ -822,6 +862,12 @@ $("new-scene-last").onclick = () => {
   $("new-create").disabled = !$("new-scene").value.trim();
 };
 $("btn-setup").onclick = openSetup;
+$("setup-save").onclick = saveSetup;
+$("setup-close").onclick = () => {
+  const s = state.current;
+  if (s && setupChanged(s) && !confirm("고친 내용을 저장하지 않고 닫을까요?")) return;
+  $("dlg-setup").close();
+};
 $("btn-voices").onclick = openVoices;
 $("dlg-voices").addEventListener("close", () => voice.stopVoice());
 $("cast-all").onclick = () => {
