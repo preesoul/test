@@ -1,15 +1,15 @@
 // The page: sessions, the chat log, the dialogs.
 
-import { buildSystem, directorNote, sheetText, loreNow } from "./prompt.js?v=e038b8c68a";
-import { makeClient, listModels, runTurn, askOnce, explain, DEFAULT_MODEL } from "./api.js?v=e038b8c68a";
-import * as voice from "./voice.js?v=e038b8c68a";
-import { castVoices } from "./cast.js?v=e038b8c68a";
-import * as gemini from "./gemini.js?v=e038b8c68a";
-import * as picture from "./picture.js?v=e038b8c68a";
-import * as imagegen from "./imagegen.js?v=e038b8c68a";
-import * as sync from "./sync.js?v=e038b8c68a";
-import * as charx from "./charx.js?v=e038b8c68a";
-import { dress, bare, plainReply, pictureList, panelsOf, withoutPanels, isForPanel } from "./cardview.js?v=e038b8c68a";
+import { buildSystem, directorNote, sheetText, loreNow } from "./prompt.js?v=d447db9b07";
+import { makeClient, listModels, runTurn, askOnce, explain, DEFAULT_MODEL } from "./api.js?v=d447db9b07";
+import * as voice from "./voice.js?v=d447db9b07";
+import { castVoices } from "./cast.js?v=d447db9b07";
+import * as gemini from "./gemini.js?v=d447db9b07";
+import * as picture from "./picture.js?v=d447db9b07";
+import * as imagegen from "./imagegen.js?v=d447db9b07";
+import * as sync from "./sync.js?v=d447db9b07";
+import * as charx from "./charx.js?v=d447db9b07";
+import { dress, bare, plainReply, pictureList, panelsOf, withoutPanels, isForPanel } from "./cardview.js?v=d447db9b07";
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = "barp.settings";
@@ -2707,13 +2707,40 @@ $("composer").onsubmit = (e) => {
   input.style.height = "";
   send(text);
 };
-$("input").onkeydown = (e) => {
-  // isComposing: Enter that only confirms a Hangul syllable must not send.
-  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
-    e.preventDefault();
-    $("composer").requestSubmit();
-  }
+// Enter breaks the line and Shift+Enter sends. The page's own send button does the same, and on a
+// phone it is the way to send.
+let sendAfterHangul = false;
+let shiftHeld = false;
+const sendTyped = () => {
+  sendAfterHangul = false;
+  $("composer").requestSubmit();
 };
+// A phone's keyboard can report Shift with Enter only because it is about to write a capital letter.
+// So on a touch screen, Shift counts only when a real Shift key went down.
+window.addEventListener("keydown", (e) => { if (e.key === "Shift") shiftHeld = true; }, true);
+window.addEventListener("keyup", (e) => { if (e.key === "Shift") shiftHeld = false; }, true);
+window.addEventListener("blur", () => { shiftHeld = false; });
+$("input").onkeydown = (e) => {
+  if (e.key === "Shift") return;
+  sendAfterHangul = false;
+  if (e.key !== "Enter" && e.code !== "Enter") return;
+  if (!e.shiftKey || (matchMedia("(pointer: coarse)").matches && !shiftHeld)) return;
+  // A Hangul syllable is still being put together: let it finish, then send it with the rest.
+  // Some browsers follow with a second Enter of their own; whichever comes first sends, once.
+  if (e.isComposing) {
+    sendAfterHangul = true;
+    return;
+  }
+  e.preventDefault();
+  sendTyped();
+};
+$("input").addEventListener("compositionend", () => {
+  setTimeout(() => { if (sendAfterHangul) sendTyped(); });
+});
+// The Enter that ended the syllable must not leave an empty line behind.
+$("input").addEventListener("beforeinput", (e) => {
+  if (sendAfterHangul && (e.inputType === "insertLineBreak" || e.inputType === "insertParagraph")) e.preventDefault();
+});
 $("input").oninput = (e) => {
   e.target.style.height = "";
   e.target.style.height = `${Math.min(200, e.target.scrollHeight)}px`;
