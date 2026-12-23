@@ -1,10 +1,12 @@
 // The page: sessions, the chat log, the dialogs.
 
-import { buildSystem, directorNote } from "./prompt.js?v=3db7a49f49";
-import { makeClient, listModels, runTurn, explain, DEFAULT_MODEL } from "./api.js?v=3db7a49f49";
-import * as voice from "./voice.js?v=3db7a49f49";
-import { castVoices } from "./cast.js?v=3db7a49f49";
-import * as sync from "./sync.js?v=3db7a49f49";
+import { buildSystem, directorNote } from "./prompt.js?v=43f3141136";
+import { makeClient, listModels, runTurn, explain, DEFAULT_MODEL } from "./api.js?v=43f3141136";
+import * as voice from "./voice.js?v=43f3141136";
+import { castVoices } from "./cast.js?v=43f3141136";
+import * as picture from "./picture.js?v=43f3141136";
+import * as imagegen from "./imagegen.js?v=43f3141136";
+import * as sync from "./sync.js?v=43f3141136";
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = "barp.settings";
@@ -116,7 +118,11 @@ function thoughtHtml(thoughts) {
 }
 
 /** The first letter of a name, in a circle. */
-const faceHtml = (name) => `<span class="face none">${escapeHtml([...(name || "?")].find((ch) => ch.trim()) || "?")}</span>`;
+const faceHtml = (name, s = null, open = false) => {
+  const id = s?.faces && Object.hasOwn(s.faces, name) ? s.faces[name] : "";
+  const more = `${picture.isPictureId(id) ? ` data-pic="${id}"` : ""}${open && s ? ` data-face="${escapeHtml(name)}" title="프로필 사진"` : ""}`;
+  return `<span class="face none"${more}>${escapeHtml([...(name || "?")].find((ch) => ch.trim()) || "?")}</span>`;
+};
 
 // A message can end with a note that changes the session's options. It is
 // part of what the model reads, and is shown apart from what the user typed.
@@ -273,7 +279,7 @@ function botHtml(s, texts, extra = "", thoughts = [], voiced = true) {
   return parts
     .map(
       (p, i) =>
-        `<div class="part">${faceHtml(p.who.name)}<div class="col"><div class="who">${escapeHtml(p.who.name)}${voiced ? sayButton(s, p.who, p.text) : ""}</div>` +
+        `<div class="part">${faceHtml(p.who.name, castNames(s).includes(p.who.name) ? s : null, castNames(s).includes(p.who.name))}<div class="col"><div class="who">${escapeHtml(p.who.name)}${voiced ? sayButton(s, p.who, p.text) : ""}</div>` +
         `${i ? "" : thoughtHtml(thoughts)}<div class="body">${p.text ? format(p.text) : ""}</div>` +
         `${i === parts.length - 1 ? extra : ""}</div></div>`,
     )
@@ -303,24 +309,30 @@ function renderChat() {
     return;
   }
   $("chat-title").textContent = s.name;
-  $("chat-face").innerHTML = faceHtml(s.leadName || s.name);
+  $("chat-face").innerHTML = faceHtml(castNames(s)[0], s);
+  $("log").className = `faces-${faceSize()}`;
   $("chat-sub").textContent = (s.scenario || "").replace(/\s+/g, " ");
   $("chat-sub").title = s.scenario || "";
   const log = $("log");
   log.innerHTML = "";
+  const drawable = !!imagegen.imageKey(state.settings);
   for (const t of turns(s)) {
     const el = document.createElement("div");
     el.className = `msg ${t.kind}`;
     if (t.kind === "bot") {
       const u = s.usage?.[t.end];
       const warn = u?.note ? `<div class="warn">${escapeHtml(u.note)}</div>` : "";
-      el.innerHTML = botHtml(s, t.texts, warn + usageLine(u), t.thoughts);
+      const shots = (s.shots?.[t.end] || []).filter(picture.isPictureId);
+      const pics = shots.length ? `<div class="shots">${shots.map((id) => `<img class="shot" alt="" data-pic="${id}" data-id="${id}" data-at="${t.end}">`).join("")}</div>` : "";
+      const draw = drawable ? `<button type="button" class="draw" data-draw="${t.end}" title="이 답의 장면을 그림으로 만듭니다">🖼</button>` : "";
+      el.innerHTML = botHtml(s, t.texts, pics + warn + usageLine(u) + draw, t.thoughts);
     } else {
       el.innerHTML = format(t.text);
     }
     log.append(el);
   }
   log.scrollTop = log.scrollHeight;
+  fillPictures($("main")).then(() => (log.scrollTop = log.scrollHeight));
   // What came of finding this chat's voices stays in view until the next message.
   const notice = notices.get(s.id);
   if (notice) showError(notice.text, notice.kind);
@@ -347,7 +359,7 @@ function renderSessions() {
     const li = document.createElement("li");
     li.className = s === state.current ? "on" : "";
     const when = new Date(s.updated).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
-    li.innerHTML = `${faceHtml(s.leadName || s.name)}<div class="name"><b>${escapeHtml(s.name)}</b><span>${when}</span></div><button class="del" title="대화 지우기">✕</button>`;
+    li.innerHTML = `${faceHtml(castNames(s)[0], s)}<div class="name"><b>${escapeHtml(s.name)}</b><span>${when}</span></div><button class="del" title="대화 지우기">✕</button>`;
     li.querySelector(".name").onclick = () => openSession(s);
     li.querySelector(".del").onclick = async (e) => {
       e.stopPropagation();
@@ -360,9 +372,11 @@ function renderSessions() {
       if (state.current === s) state.current = null;
       renderSessions();
       renderChat();
+      prunePictures();
     };
     list.append(li);
   }
+  fillPictures(list);
 }
 
 function openSession(s) {
@@ -704,6 +718,7 @@ function openSettings() {
   $("set-voice-wide").checked = state.settings.freeWide === true;
   $("set-voice-note").textContent = "";
   $("set-voice-forget-note").textContent = "";
+  openImageSettings();
   $("set-sync").checked = state.settings.freeSync === true;
   $("set-sync-repo").value = state.settings.freeSyncRepo || "";
   $("set-sync-token").value = state.settings.freeSyncToken || "";
@@ -923,10 +938,15 @@ $("set-voice-forget").onclick = async () => {
 
 const MOVE_APP = "test-chat";
 
-function exportChats() {
+async function exportChats() {
+  const pictures = {};
+  for (const id of new Set(state.sessions.flatMap(picsOf))) {
+    const one = await picture.pictureBase64(id);
+    if (one) pictures[id] = one;
+  }
   const now = new Date();
   const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}-${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}`;
-  const file = new Blob([JSON.stringify({ app: MOVE_APP, version: 1, exported: Date.now(), sessions: state.sessions })], { type: "application/json" });
+  const file = new Blob([JSON.stringify({ app: MOVE_APP, version: 1, exported: Date.now(), sessions: state.sessions, pictures })], { type: "application/json" });
   const link = document.createElement("a");
   link.href = URL.createObjectURL(file);
   link.download = `test-chats-${stamp}.json`;
@@ -938,6 +958,8 @@ function exportChats() {
 }
 
 const isText = (x) => typeof x === "string";
+const plainOf = (x) => (x && typeof x === "object" && !Array.isArray(x) ? x : {});
+const shotsOf = (x) => Object.fromEntries(Object.entries(plainOf(x)).filter(([, list]) => Array.isArray(list)));
 /** A chat out of a file, made safe to store and draw; null when it is not one. */
 function readChat(raw) {
   if (!raw || typeof raw !== "object" || !isText(raw.id) || !/^[\w-]{8,64}$/.test(raw.id)) return null;
@@ -998,6 +1020,16 @@ function readChat(raw) {
     created: number(raw.created, Date.now()),
     updated: number(raw.updated, Date.now()),
     edited: number(raw.edited, number(raw.updated, Date.now())),
+    ...(() => {
+      const faces = {};
+      for (const [name, id] of Object.entries(plain(raw.faces))) if (name !== "__proto__" && picture.isPictureId(id)) faces[name] = id;
+      const shots = {};
+      for (const [at, list] of Object.entries(plain(raw.shots))) {
+        const ids = Array.isArray(list) ? list.filter(picture.isPictureId).slice(0, 24) : [];
+        if (/^\d{1,6}$/.test(at) && ids.length) shots[at] = ids;
+      }
+      return { ...(Object.keys(faces).length ? { faces } : {}), ...(Object.keys(shots).length ? { shots } : {}) };
+    })(),
     ...(Object.keys(voices).length ? { voices } : {}),
     ...(raw.cast && typeof raw.cast === "object"
       ? {
@@ -1024,6 +1056,12 @@ async function importChats(file) {
   }
   if (!data || data.app !== MOVE_APP || !Array.isArray(data.sessions)) throw new Error("이 페이지에서 내보낸 파일이 아닙니다.");
   const count = { added: 0, replaced: 0, kept: 0, bad: 0 };
+  // Pictures first, each under the name its bytes give it: one filed under another name is not kept.
+  const wanted = new Set(data.sessions.flatMap((raw) => (raw && typeof raw === "object" ? picsOf({ faces: plainOf(raw.faces), shots: shotsOf(raw.shots) }) : [])));
+  for (const [id, one] of Object.entries(data.pictures && typeof data.pictures === "object" && !Array.isArray(data.pictures) ? data.pictures : {})) {
+    if (!wanted.has(id) || (await picture.hasPicture(id))) continue;
+    await picture.keepBase64(one?.type, one?.data).catch(() => "");
+  }
   for (const raw of data.sessions) {
     const chat = readChat(raw);
     if (!chat) {
@@ -1056,13 +1094,14 @@ async function importChats(file) {
   voice.stopVoice();
   renderSessions();
   renderChat();
+  prunePictures();
   syncSoon(300);
   return count;
 }
 
-$("set-export").onclick = () => {
+$("set-export").onclick = async () => {
   if (!state.sessions.length) return ($("set-move-note").textContent = "내보낼 대화가 없습니다.");
-  const n = exportChats();
+  const n = await exportChats();
   $("set-move-note").textContent = `대화 ${n}개를 파일로 내보냈습니다. 다른 기기의 이 페이지 설정에서 "파일에서 가져오기"로 여세요. 파일에는 대화 내용이 그대로 들어 있으니 보관에 주의하세요.`;
 };
 $("set-import").onclick = () => $("set-import-file").click();
@@ -1095,7 +1134,11 @@ function syncState() {
   } catch {
     // Unreadable: begun again.
   }
-  if (st.repo !== repo) return { repo, seen: Object.create(null) };
+  if (st.repo !== repo) {
+    // Another repository: nothing recorded of the last one holds, the deletions waiting to be told included.
+    if (st.repo) for (const kind of ["gone", "back"]) localStorage.removeItem(`${SYNC_STATE}.${kind}`);
+    return { repo, seen: Object.create(null) };
+  }
   return { repo, seen: Object.assign(Object.create(null), st.seen && typeof st.seen === "object" ? st.seen : {}) };
 }
 const keepSyncState = (st) => localStorage.setItem(SYNC_STATE, JSON.stringify(st));
@@ -1151,7 +1194,7 @@ function syncNow() {
     .then((c) => {
       sync_.last = Date.now();
       sync_.conflicts = 0;
-      const did = [c.got && `받음 ${c.got}`, c.sent && `올림 ${c.sent}`, c.removed && `지움 ${c.removed}`, c.copies && `겹쳐서 사본으로 남김 ${c.copies}`, c.bad && `읽지 못한 파일 ${c.bad}`].filter(Boolean).join(", ");
+      const did = [c.got && `받음 ${c.got}`, c.sent && `올림 ${c.sent}`, c.removed && `지움 ${c.removed}`, c.copies && `겹쳐서 사본으로 남김 ${c.copies}`, c.pics && `사진 ${c.pics}`, c.bad && `읽지 못한 파일 ${c.bad}`].filter(Boolean).join(", ");
       syncSay(`기기 사이 맞춤 ${clock()}${did ? ` · ${did}` : ""}`);
       return c;
     })
@@ -1181,7 +1224,7 @@ async function syncOnce() {
     sync_.keyOf = tag;
   }
   const key = sync_.key;
-  const count = { got: 0, sent: 0, removed: 0, copies: 0, bad: 0 };
+  const count = { got: 0, sent: 0, removed: 0, copies: 0, bad: 0, pics: 0 };
   if (!(await hub.check()).private) throw new sync.SyncError("저장소가 공개로 돼 있습니다. GitHub에서 비공개(Private)로 바꾼 뒤 다시 맞춰 주세요.", "repo");
   const root = await hub.list("");
   // The passphrase is tried on a note sealed with it, before anything is taken or sent.
@@ -1199,15 +1242,23 @@ async function syncOnce() {
   let redraw = false;
 
   const isGone = (id) => syncList("gone").includes(id);
-  // Deleted here: marked as gone there with the time, and its file taken away.
+  // Deleted here: marked as gone there, and its file taken away.
   for (const id of syncList("gone")) {
     if (state.sessions.some((x) => x.id === id)) {
       // Here again since (brought back from a file): no longer a deletion.
       syncListSet("gone", id, false);
       continue;
     }
+    const had = st.seen[id];
+    if (had && shaOf(id) && had.sha !== shaOf(id)) {
+      // Changed on another device since this one last saw it: that change stays, and the chat comes back here.
+      delete st.seen[id];
+      keepSyncState(st);
+      syncListSet("gone", id, false);
+      continue;
+    }
     if (!dead.has(id)) {
-      const sha = await hub.write(`gone/${id}`, enc1(String(Date.now())));
+      const sha = await hub.write(`gone/${id}`, enc1("gone"));
       dead.set(id, { sha, dir: false });
     }
     if (shaOf(id)) {
@@ -1218,7 +1269,8 @@ async function syncOnce() {
     keepSyncState(st);
     syncListSet("gone", id, false);
   }
-  // Deleted on another device: deleted here, unless it was changed here after that, or brought back from a file.
+  // Deleted on another device: deleted here. Not so where it was changed here since this browser last agreed with
+  // the repository, never agreed at all, or was brought back from a file: then it lives again.
   for (const [id, mark] of [...dead]) {
     const s = state.sessions.find((x) => x.id === id);
     if (!s) {
@@ -1226,12 +1278,13 @@ async function syncOnce() {
       continue;
     }
     if (inUse(s)) continue;
-    const when = syncList("back").includes(id) ? 0 : Number(new TextDecoder().decode(await hub.read(`gone/${id}`))) || Infinity;
-    if (editedAt(s) > when) {
-      // It lives again: the mark is taken away, and the chat is sent below.
+    const had = st.seen[id];
+    if (syncList("back").includes(id) || !had || editedAt(s) > had.edited) {
+      // The mark is taken away, and the chat is sent below.
       await hub.remove(`gone/${id}`, mark.sha);
       dead.delete(id);
       delete st.seen[id];
+      keepSyncState(st);
       syncListSet("back", id, false);
       continue;
     }
@@ -1245,6 +1298,8 @@ async function syncOnce() {
     count.removed++;
     redraw = true;
   }
+  // "Brought back" holds only against a mark that stands: with none, a later deletion elsewhere is a deletion.
+  for (const id of syncList("back")) if (!dead.has(id)) syncListSet("back", id, false);
   // Changed on another device: taken, where it is the later one.
   const held = new Set();
   for (const [file, { sha, dir }] of files) {
@@ -1293,6 +1348,7 @@ async function syncOnce() {
       mine.edited = editedAt(chat) + 1;
       await putSession(mine);
     }
+    if (isGone(id)) continue;
     if (theirs) {
       if (mine && editedAt(chat) <= editedAt(mine)) chat.edited = editedAt(mine) + 1;
       await putSession(chat);
@@ -1325,11 +1381,35 @@ async function syncOnce() {
     keepSyncState(st);
   }
   keepSyncState(st);
+  // The pictures the chats use: each sealed and kept there once, and taken where it is not here yet.
+  const used = new Set(state.sessions.flatMap(picsOf));
+  if (used.size) {
+    const there = root.get("pics")?.dir ? await hub.list("pics") : new Map();
+    for (const id of used) {
+      const here = await picture.hasPicture(id);
+      if (here && !there.has(`${id}.bin`)) {
+        const one = await picture.pictureBase64(id);
+        if (!one) continue;
+        await hub.write(`pics/${id}.bin`, await sync.seal(key, one));
+        count.pics++;
+      } else if (!here && there.has(`${id}.bin`)) {
+        const one = await sync.unseal(key, await hub.read(`pics/${id}.bin`)).catch((err) => {
+          if (err?.kind !== "pass" && !(err instanceof SyntaxError)) throw err;
+          return null;
+        });
+        if ((await picture.keepBase64(one?.type, one?.data).catch(() => "")) === id) {
+          count.pics++;
+          redraw = true;
+        } else count.bad++;
+      }
+    }
+  }
   if (redraw) {
     state.sessions.sort((a, b) => b.updated - a.updated);
     renderSessions();
     if (!state.busy) renderChat();
   }
+  prunePictures();
   return count;
 }
 const enc1 = (text) => new TextEncoder().encode(text);
@@ -1360,6 +1440,347 @@ function syncLacks() {
   if (!state.settings.freeSyncToken) return "GitHub 토큰을 넣어 주세요.";
   if (!state.settings.freeSyncPass) return "암호를 넣어 주세요. 다른 기기에서도 같은 암호를 씁니다.";
   return "";
+}
+
+// --- portraits and images --------------------------------------------------------
+// A character of a chat can have a portrait the user gave it, and a reply can have
+// images under it that an image model made (js/imagegen.js), the portrait going
+// along as what the character looks like. The pictures themselves are kept apart
+// from the chats (js/picture.js); a chat holds their ids: s.faces = {name: id},
+// s.shots = {index of the reply's last message: [id, …]}.
+
+const FACE_SIZES = { s: "작게 (동그랗게)", m: "보통 (세로로)", l: "크게", xl: "아주 크게" };
+const faceSize = () => (Object.hasOwn(FACE_SIZES, state.settings.freeFaceSize) ? state.settings.freeFaceSize : "m");
+/** Every picture a chat uses. */
+const picsOf = (s) => [...Object.values(s.faces || {}), ...Object.values(s.shots || {}).flat()].filter(picture.isPictureId);
+
+/** Puts the pictures into the places drawn for them, once each is read from the store. */
+async function fillPictures(root = document) {
+  for (const el of root.querySelectorAll("[data-pic]")) {
+    const id = el.dataset.pic;
+    const url = await picture.pictureUrl(id).catch(() => "");
+    if (!url || !el.isConnected || el.dataset.pic !== id) continue;
+    if (el.tagName === "IMG") el.src = url;
+    else {
+      const img = document.createElement("img");
+      img.className = el.className.replace(/\bnone\b/, "").trim();
+      img.alt = "";
+      img.src = url;
+      for (const [k, v] of Object.entries(el.dataset)) if (k !== "pic") img.dataset[k] = v;
+      el.replaceWith(img);
+    }
+  }
+}
+
+/** Pictures no chat uses any more are not kept. */
+async function prunePictures() {
+  const used = new Set(state.sessions.flatMap(picsOf));
+  await picture.dropPictures((await picture.pictureIds()).filter((id) => !used.has(id) && !picture.isRecent(id)));
+}
+
+function dropShotsFrom(s, index) {
+  for (const key of Object.keys(s.shots || {})) if (Number(key) >= index) delete s.shots[key];
+}
+
+// The portrait dialog: for one character of the open chat.
+const face = { name: "", loaded: null, place: { zoom: 1, x: 0.5, y: 0.5 }, made: null, at: null, abort: null };
+const FRAME = { w: 240, h: 320 };
+
+function drawFaceFrame() {
+  const canvas = $("face-canvas");
+  const pen = canvas.getContext("2d");
+  pen.clearRect(0, 0, canvas.width, canvas.height);
+  $("face-edit").hidden = !face.loaded;
+  if (!face.loaded) return;
+  const { sx, sy, sw, sh } = picture.shown(face.loaded, FRAME, face.place);
+  pen.imageSmoothingQuality = "high";
+  pen.drawImage(face.loaded.image, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+}
+
+async function drawFace() {
+  const s = state.current;
+  if (!s) return;
+  const id = s.faces?.[face.name];
+  $("face-title").textContent = `${face.name} 프로필 사진`;
+  $("face-now").hidden = !!face.loaded;
+  $("face-canvas").hidden = !face.loaded;
+  $("face-now").innerHTML = id ? `<img alt="" data-pic="${id}">` : `<span>사진 없음</span>`;
+  $("face-remove").hidden = !id || !!face.loaded;
+  drawFaceFrame();
+  await fillPictures($("face-now"));
+  // Making an image.
+  const provider = imagegen.providerOf(state.settings);
+  const ready = !!imagegen.imageKey(state.settings, provider);
+  $("face-make-note").textContent = ready ? `${imagegen.PROVIDERS[provider].name} · ${imagegen.imageModel(state.settings, provider)}` : "설정의 \"이미지 생성\"에 키를 넣으면 쓸 수 있습니다.";
+  $("face-make").disabled = !ready || !!face.abort;
+  $("face-make").textContent = face.abort ? "그리는 중…" : "만들기";
+  $("face-stop").hidden = !face.abort;
+  $("face-use-ref").disabled = !id;
+  if (!id) $("face-use-ref").checked = false;
+  $("face-made").hidden = !face.made;
+  $("face-attach").textContent = face.at === null ? "마지막 답 아래에 붙이기" : "그 답 아래에 붙이기";
+  $("face-attach").disabled = !s.messages.some((m) => m.role === "assistant");
+}
+
+/** Opens the portrait dialog for a character. `at`: the reply an image would go under; `prompt`: what to draw, to begin with. */
+function openFace(name, { at = null, prompt = "" } = {}) {
+  const s = state.current;
+  if (!s || !castNames(s).includes(name)) return;
+  face.abort?.abort();
+  if (face.made) URL.revokeObjectURL(face.made.url);
+  Object.assign(face, { name, loaded: null, place: { zoom: 1, x: 0.5, y: 0.5 }, made: null, at, abort: null });
+  $("face-zoom").value = "1";
+  $("face-note").textContent = "";
+  $("face-make-status").textContent = "";
+  $("face-prompt").value = prompt;
+  $("face-shape").value = Object.hasOwn(imagegen.SHAPES, state.settings.imageShape) ? state.settings.imageShape : "portrait";
+  $("face-use-ref").checked = !!s.faces?.[name];
+  drawFace();
+  if (!$("dlg-face").open) $("dlg-face").showModal();
+}
+
+async function takeFaceFile(blob) {
+  try {
+    face.loaded = await picture.load(blob);
+    face.place = { zoom: 1, x: 0.5, y: 0.5 };
+    $("face-zoom").value = "1";
+    $("face-note").textContent = "끌어서 자리를 잡고, 아래 막대로 크기를 맞춘 뒤 \"이대로 쓰기\"를 누르세요.";
+  } catch (err) {
+    $("face-note").textContent = err?.message || String(err);
+  }
+  drawFace();
+}
+
+$("face-pick").onclick = () => $("face-file").click();
+$("face-file").onchange = (e) => {
+  const file = e.target.files?.[0];
+  e.target.value = "";
+  if (file) takeFaceFile(file);
+};
+$("face-zoom").oninput = (e) => {
+  face.place.zoom = Number(e.target.value) || 1;
+  drawFaceFrame();
+};
+// Dragging moves the picture under the frame.
+{
+  const canvas = $("face-canvas");
+  let from = null;
+  canvas.addEventListener("pointerdown", (e) => {
+    if (!face.loaded) return;
+    from = { x: e.clientX, y: e.clientY, place: { ...face.place } };
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if (!from || !face.loaded) return;
+    const box = canvas.getBoundingClientRect();
+    const { sw, sh } = picture.shown(face.loaded, FRAME, from.place);
+    // How far the frame can travel over the picture, in screen pixels.
+    const roomX = ((face.loaded.w - sw) / sw) * box.width;
+    const roomY = ((face.loaded.h - sh) / sh) * box.height;
+    const clamp = (v) => Math.min(Math.max(v, 0), 1);
+    face.place.x = roomX > 0 ? clamp(from.place.x - (e.clientX - from.x) / roomX) : 0.5;
+    face.place.y = roomY > 0 ? clamp(from.place.y - (e.clientY - from.y) / roomY) : 0.5;
+    drawFaceFrame();
+  });
+  const end = () => (from = null);
+  canvas.addEventListener("pointerup", end);
+  canvas.addEventListener("pointercancel", end);
+}
+$("face-apply").onclick = async () => {
+  const s = state.current;
+  if (!s || !face.loaded) return;
+  try {
+    const id = await picture.keepPicture(await picture.cut(face.loaded, picture.PORTRAIT, face.place));
+    (s.faces ??= {})[face.name] = id;
+    face.loaded = null;
+    await saveSession(s);
+    await prunePictures();
+    $("face-note").textContent = "프로필 사진으로 정했습니다.";
+    $("face-use-ref").checked = true;
+    renderSessions();
+    renderChat();
+  } catch (err) {
+    $("face-note").textContent = err?.message || String(err);
+  }
+  drawFace();
+};
+$("face-cancel-edit").onclick = () => {
+  face.loaded = null;
+  $("face-note").textContent = "";
+  drawFace();
+};
+$("face-remove").onclick = async () => {
+  const s = state.current;
+  if (!s || !s.faces?.[face.name] || !confirm(`${face.name}의 프로필 사진을 지울까요?`)) return;
+  delete s.faces[face.name];
+  await saveSession(s);
+  await prunePictures();
+  renderSessions();
+  renderChat();
+  drawFace();
+};
+$("face-make").onclick = async () => {
+  const s = state.current;
+  if (!s || face.abort) return;
+  const name = face.name;
+  const wanted = $("face-prompt").value.trim();
+  if (!wanted) return ($("face-make-status").textContent = "무엇을 그릴지 적어 주세요.");
+  const reference = $("face-use-ref").checked && s.faces?.[name] ? await picture.pictureBase64(s.faces[name]) : null;
+  state.settings.imageShape = $("face-shape").value;
+  saveSettings();
+  face.abort = new AbortController();
+  $("face-make-status").textContent = "";
+  drawFace();
+  try {
+    const blob = await imagegen.makeImage(
+      state.settings,
+      {
+        // With a portrait along, the model is told what it is there for.
+        prompt: reference ? `The attached picture shows the character ${name}. Keep this character's face, hair and look as in the picture.\n\n${wanted}` : wanted,
+        reference,
+        shape: $("face-shape").value,
+      },
+      face.abort.signal,
+    );
+    if (state.current !== s || face.name !== name) return;
+    if (face.made) URL.revokeObjectURL(face.made.url);
+    face.made = { blob, url: URL.createObjectURL(blob) };
+    $("face-made-img").src = face.made.url;
+    $("face-make-status").textContent = "";
+  } catch (err) {
+    if (!face.abort?.signal.aborted) $("face-make-status").textContent = err?.message || String(err);
+  } finally {
+    face.abort = null;
+    drawFace();
+  }
+};
+$("face-stop").onclick = () => face.abort?.abort();
+$("face-attach").onclick = async () => {
+  const s = state.current;
+  if (!s || !face.made) return;
+  // Under the reply it was made for, if that reply is still there; else under the last one.
+  const ends = turns(s).filter((t) => t.kind === "bot").map((t) => t.end);
+  const at = ends.includes(face.at) ? face.at : ends.at(-1);
+  if (at === undefined) return;
+  let id;
+  try {
+    id = await picture.keepPicture(await picture.shrink(face.made.blob));
+  } catch (err) {
+    return ($("face-make-status").textContent = err?.message || String(err));
+  }
+  if (state.current !== s) return;
+  const list = ((s.shots ??= {})[at] ??= []);
+  if (!list.includes(id)) list.push(id);
+  await saveSession(s);
+  $("face-make-status").textContent = "답 아래에 붙였습니다.";
+  if (!state.busy) renderChat();
+};
+$("face-as-face").onclick = () => {
+  if (face.made) takeFaceFile(face.made.blob);
+};
+$("face-save").onclick = () => {
+  if (!face.made) return;
+  const link = document.createElement("a");
+  link.href = face.made.url;
+  link.download = `${face.name || "image"}-${Date.now()}.${face.made.blob.type.split("/")[1] || "png"}`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+};
+$("dlg-face").addEventListener("close", () => {
+  face.abort?.abort();
+  face.loaded = null;
+});
+$("face-close").onclick = () => $("dlg-face").close();
+
+// A picture under a reply, seen large.
+const shot = { at: null, id: "" };
+$("shot-close").onclick = () => $("dlg-shot").close();
+$("shot-save").onclick = () => {
+  const link = document.createElement("a");
+  link.href = $("shot-img").src;
+  link.download = `image-${Date.now()}.png`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+};
+$("shot-remove").onclick = async () => {
+  const s = state.current;
+  if (!s || !confirm("이 그림을 대화에서 지울까요?")) return;
+  const list = s.shots?.[shot.at];
+  if (!list) return;
+  s.shots[shot.at] = list.filter((id) => id !== shot.id);
+  if (!s.shots[shot.at].length) delete s.shots[shot.at];
+  await saveSession(s);
+  await prunePictures();
+  $("dlg-shot").close();
+  if (!state.busy) renderChat();
+};
+
+// In the chat: a face opens that character's portrait, a picture opens large, and 🖼 draws that reply.
+$("log").addEventListener("click", async (e) => {
+  const s = state.current;
+  if (!s) return;
+  const who = e.target.closest("[data-face]");
+  if (who) return openFace(who.dataset.face);
+  const pic = e.target.closest("img.shot");
+  if (pic) {
+    Object.assign(shot, { at: Number(pic.dataset.at), id: pic.dataset.id });
+    $("shot-img").src = pic.src;
+    return $("dlg-shot").showModal();
+  }
+  const draw = e.target.closest("[data-draw]");
+  if (draw) {
+    const turn = turns(s).find((t) => t.kind === "bot" && t.end === Number(draw.dataset.draw));
+    if (!turn) return;
+    const parts = speakerParts(s, turn.texts.join("\n\n"));
+    // What happens in the reply, as a start for the user to rewrite into what the picture should show.
+    openFace(parts[0]?.who.name || castNames(s)[0], { at: turn.end, prompt: turn.texts.join("\n\n").replace(/\s+/g, " ").trim().slice(0, 1200) });
+  }
+});
+$("chat-face").onclick = () => state.current && openFace(castNames(state.current)[0]);
+
+// Settings of the image maker: one key and one model for each maker, shown for the one chosen.
+function fillImageSettings(provider) {
+  const p = imagegen.PROVIDERS[provider];
+  $("set-image-provider").value = provider;
+  $("set-image-key").placeholder = p.keyHint;
+  $("set-image-key").value = imageDraft[provider].key;
+  $("set-image-model").value = imageDraft[provider].model;
+  $("set-image-models").innerHTML = p.models.map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)}</option>`).join("");
+  $("set-image-model").placeholder = p.models[0].id;
+}
+let imageDraft = { gemini: { key: "", model: "" }, openai: { key: "", model: "" } };
+let imageShown = "gemini";
+function openImageSettings() {
+  imageDraft = {
+    gemini: { key: state.settings.imageKeyGemini || "", model: state.settings.imageModelGemini || "" },
+    openai: { key: state.settings.imageKeyOpenAI || "", model: state.settings.imageModelOpenAI || "" },
+  };
+  imageShown = imagegen.providerOf(state.settings);
+  fillImageSettings(imageShown);
+  $("set-image-base-gemini").value = state.settings.imageBaseGemini || "";
+  $("set-image-base-openai").value = state.settings.imageBaseOpenAI || "";
+  $("set-face-size").value = faceSize();
+}
+const holdImageDraft = () => (imageDraft[imageShown] = { key: $("set-image-key").value.trim(), model: $("set-image-model").value.trim() });
+$("set-image-provider").onchange = (e) => {
+  holdImageDraft();
+  imageShown = Object.hasOwn(imagegen.PROVIDERS, e.target.value) ? e.target.value : "gemini";
+  fillImageSettings(imageShown);
+};
+function takeImageSettings() {
+  holdImageDraft();
+  Object.assign(state.settings, {
+    imageProvider: imageShown,
+    imageKeyGemini: imageDraft.gemini.key,
+    imageModelGemini: imageDraft.gemini.model,
+    imageKeyOpenAI: imageDraft.openai.key,
+    imageModelOpenAI: imageDraft.openai.model,
+    imageBaseGemini: $("set-image-base-gemini").value.trim(),
+    imageBaseOpenAI: $("set-image-base-openai").value.trim(),
+    freeFaceSize: Object.hasOwn(FACE_SIZES, $("set-face-size").value) ? $("set-face-size").value : "m",
+  });
 }
 $("btn-settings").onclick = openSettings;
 $("btn-key").onclick = openSettings;
@@ -1401,6 +1822,7 @@ $("set-save").onclick = () => {
     freeWide: $("set-voice-wide").checked,
   });
   takeSyncFields();
+  takeImageSettings();
   saveSettings();
   if (syncOn()) syncNow();
   else $("data-status").textContent = state.settings.freeSync === true ? `기기 사이 맞추기: ${syncLacks()}` : "직접 쓴 설정으로 대화합니다";
@@ -1462,6 +1884,7 @@ $("btn-regen").onclick = () => {
   s.messages.length = i + 1;
   dropUsageFrom(s, i);
   dropNotesFrom(s, i + 1);
+  dropShotsFrom(s, i);
   // The last typed message is the end of the history again, so it can take a changed setting.
   s.messages[i].content = withNote(s, parts(s, i)[0], i);
   send(null);
@@ -1475,6 +1898,7 @@ $("btn-undo").onclick = async () => {
   s.messages.length = i;
   dropUsageFrom(s, i);
   dropNotesFrom(s, i);
+  dropShotsFrom(s, i);
   await saveSession(s);
   renderChat();
   if (!/^\(.*\)$/s.test(text)) $("input").value = text;

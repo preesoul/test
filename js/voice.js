@@ -5,7 +5,7 @@
 // to say how they speak. Only the words they say are read, never actions or
 // narration. Nobody's recorded voice is cloned.
 
-import { makeClient, NO_EFFORT } from "./api.js?v=3db7a49f49";
+import { makeClient, NO_EFFORT } from "./api.js?v=43f3141136";
 
 const API = "https://api.elevenlabs.io";
 export const DEFAULT_VOICE_MODEL = "eleven_v4";
