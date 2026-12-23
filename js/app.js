@@ -1,13 +1,13 @@
 // The page: sessions, the chat log, the dialogs.
 
-import { buildSystem, directorNote, sheetText } from "./prompt.js?v=73f68fe909";
-import { makeClient, listModels, runTurn, askOnce, explain, DEFAULT_MODEL } from "./api.js?v=73f68fe909";
-import * as voice from "./voice.js?v=73f68fe909";
-import { castVoices } from "./cast.js?v=73f68fe909";
-import * as gemini from "./gemini.js?v=73f68fe909";
-import * as picture from "./picture.js?v=73f68fe909";
-import * as imagegen from "./imagegen.js?v=73f68fe909";
-import * as sync from "./sync.js?v=73f68fe909";
+import { buildSystem, directorNote, sheetText } from "./prompt.js?v=42af126736";
+import { makeClient, listModels, runTurn, askOnce, explain, DEFAULT_MODEL } from "./api.js?v=42af126736";
+import * as voice from "./voice.js?v=42af126736";
+import { castVoices } from "./cast.js?v=42af126736";
+import * as gemini from "./gemini.js?v=42af126736";
+import * as picture from "./picture.js?v=42af126736";
+import * as imagegen from "./imagegen.js?v=42af126736";
+import * as sync from "./sync.js?v=42af126736";
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = "barp.settings";
@@ -757,6 +757,8 @@ function openSettings() {
   drawSyncHelp();
   $("set-sync-token").value = state.settings.freeSyncToken || "";
   $("set-sync-pass").value = state.settings.freeSyncPass || "";
+  $("set-sync-pass").classList.add("veil");
+  $("set-sync-pass-show").textContent = "암호 보기";
   $("set-sync-base").value = state.settings.freeSyncBase || "";
   $("set-sync-note").textContent = state.settings.freeSync === true ? syncLacks() || $("data-status").textContent : "";
   $("set-voice-used").textContent = `이 브라우저가 이번 달에 읽으라고 보낸 글자: ${voice.sentThisMonth().toLocaleString()}자`;
@@ -1432,6 +1434,17 @@ function syncNow() {
   return sync_.running;
 }
 
+/** The spelling of the typed passphrase that opens the repository's note, if another one does. */
+async function passFit(note, repo) {
+  for (const p of sync.passForms(state.settings.freeSyncPass).slice(1)) {
+    try {
+      await sync.unseal(await sync.keyFor(p, repo), note);
+      return p;
+    } catch {}
+  }
+  return "";
+}
+
 async function syncOnce() {
   const repo = sync.repoIn(state.settings.freeSyncRepo);
   const hub = sync.remote({ base: state.settings.freeSyncBase, repo, token: state.settings.freeSyncToken });
@@ -1446,7 +1459,20 @@ async function syncOnce() {
   const root = await hub.list("");
   // The passphrase is tried on a note sealed with it, before anything is taken or sent.
   if (root.has("key.bin")) {
-    if (sync_.verified !== tag) await sync.unseal(key, await hub.read("key.bin"));
+    if (sync_.verified !== tag) {
+      const note = await hub.read("key.bin");
+      try {
+        await sync.unseal(key, note);
+      } catch (e) {
+        // Typed with a blank at the end, or in another Unicode form: the same passphrase to the user.
+        const fit = await passFit(note, repo);
+        if (!fit) throw e;
+        state.settings.freeSyncPass = fit;
+        saveSettings();
+        if ($("dlg-settings").open) $("set-sync-pass").value = fit;
+        return syncOnce();
+      }
+    }
   } else {
     await hub.write("key.bin", await sync.seal(key, { app: MOVE_APP, made: Date.now() }));
   }
@@ -1711,6 +1737,10 @@ $("set-sync-now").onclick = async () => {
   if (moved) note.textContent = `${moved} ${note.textContent}`;
 };
 $("set-sync-repo").addEventListener("change", drawSyncHelp);
+$("set-sync-pass-show").onclick = () => {
+  const shown = $("set-sync-pass").classList.toggle("veil") === false;
+  $("set-sync-pass-show").textContent = shown ? "암호 가리기" : "암호 보기";
+};
 function takeSyncFields() {
   Object.assign(state.settings, {
     freeSync: $("set-sync").checked,

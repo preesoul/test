@@ -48,6 +48,16 @@ export async function keyFor(pass, repo) {
   );
 }
 
+/** Other spellings a passphrase may have been typed in: without the blanks around it, and in the other Unicode form. */
+export function passForms(pass) {
+  const out = [];
+  const bare = pass.normalize("NFC").trim();
+  for (const p of [pass, pass.trim(), pass.normalize("NFC"), bare, pass.normalize("NFD").trim(), `${bare} `]) {
+    if (p && !out.includes(p)) out.push(p);
+  }
+  return out;
+}
+
 /** A value as sealed bytes: a mark, a fresh nonce, then the ciphertext. */
 export async function seal(key, value) {
   const iv = crypto.getRandomValues(new Uint8Array(IV));
@@ -68,7 +78,7 @@ export async function unseal(key, bytes) {
   try {
     plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes.subarray(MAGIC.length, MAGIC.length + IV) }, key, bytes.subarray(MAGIC.length + IV));
   } catch {
-    throw new SyncError("암호가 저장소에 있는 대화와 맞지 않습니다. 처음 정한 암호를 그대로 넣어 주세요.", "pass");
+    throw new SyncError("암호가 저장소에 있는 대화와 맞지 않습니다. 저장소의 암호는 맨 처음 맞춘 기기에서 정해졌습니다. 그 기기의 설정에서 \"암호 보기\"로 글자를 확인해 똑같이 넣어 주세요.", "pass");
   }
   return JSON.parse(dec.decode(plain));
 }

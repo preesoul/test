@@ -182,3 +182,6 @@ dialog details summary { cursor: pointer; color: var(--muted); font-size: 13px; 
   #log.faces-xl .face { width: 104px; }
 }
 .msg.bot .shot:not([src]) { display: none; }
+
+/* The sync passphrase: hidden as typed, yet not a password field, so that no password manager fills it in. */
+.veil { -webkit-text-security: disc; }
