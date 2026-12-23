@@ -1,7 +1,7 @@
 // The page: sessions, the chat log, the dialogs.
 
-import { buildSystem, directorNote } from "./prompt.js";
-import { makeClient, listModels, runTurn, explain, DEFAULT_MODEL } from "./api.js";
+import { buildSystem, directorNote } from "./prompt.js?v=34084fd313";
+import { makeClient, listModels, runTurn, explain, DEFAULT_MODEL } from "./api.js?v=34084fd313";
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = "barp.settings";

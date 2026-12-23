@@ -1,6 +1,6 @@
 // Talks to the Claude API from the browser with the official SDK.
 
-import Anthropic from "../vendor/anthropic-sdk.js";
+import Anthropic from "../vendor/anthropic-sdk.js?v=34084fd313";
 
 export { Anthropic };
 
