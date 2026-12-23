@@ -34,7 +34,7 @@ export const SHAPES = {
 };
 
 export const providerOf = (settings) => (Object.hasOwn(PROVIDERS, settings.imageProvider) ? settings.imageProvider : "gemini");
-export const imageKey = (settings, provider = providerOf(settings)) => (provider === "openai" ? settings.imageKeyOpenAI : settings.imageKeyGemini) || "";
+export const imageKey = (settings, provider = providerOf(settings)) => (provider === "openai" ? settings.imageKeyOpenAI : settings.imageKeyGemini || settings.geminiKey) || "";
 export const imageModel = (settings, provider = providerOf(settings)) =>
   String((provider === "openai" ? settings.imageModelOpenAI : settings.imageModelGemini) || PROVIDERS[provider].models[0].id).trim();
 const baseOf = (settings, provider) => String((provider === "openai" ? settings.imageBaseOpenAI : settings.imageBaseGemini) || PROVIDERS[provider].base).replace(/\/+$/, "");

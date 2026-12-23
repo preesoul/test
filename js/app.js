@@ -1,12 +1,13 @@
 // The page: sessions, the chat log, the dialogs.
 
-import { buildSystem, directorNote } from "./prompt.js?v=4d3dc04fee";
-import { makeClient, listModels, runTurn, explain, DEFAULT_MODEL } from "./api.js?v=4d3dc04fee";
-import * as voice from "./voice.js?v=4d3dc04fee";
-import { castVoices } from "./cast.js?v=4d3dc04fee";
-import * as picture from "./picture.js?v=4d3dc04fee";
-import * as imagegen from "./imagegen.js?v=4d3dc04fee";
-import * as sync from "./sync.js?v=4d3dc04fee";
+import { buildSystem, directorNote } from "./prompt.js?v=6538754311";
+import { makeClient, listModels, runTurn, explain, DEFAULT_MODEL } from "./api.js?v=6538754311";
+import * as voice from "./voice.js?v=6538754311";
+import { castVoices } from "./cast.js?v=6538754311";
+import * as gemini from "./gemini.js?v=6538754311";
+import * as picture from "./picture.js?v=6538754311";
+import * as imagegen from "./imagegen.js?v=6538754311";
+import * as sync from "./sync.js?v=6538754311";
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = "barp.settings";
@@ -31,6 +32,10 @@ const state = {
     baseURL: "",
     models: DEFAULT_MODELS,
     // Voices. The key, the model that speaks and the model that translates are the account's; the rest is this page's own.
+    // Chat on Gemini: the model in use ("" for Claude), its key and address. This page's own.
+    freeChat: "",
+    geminiKey: "",
+    geminiBase: "",
     xiKey: "",
     xiBase: "",
     voiceModel: voice.DEFAULT_VOICE_MODEL,
@@ -171,6 +176,7 @@ function turns(session) {
     for (const block of m.content) {
       if (block.type === "text" && block.text.trim()) bot.texts.push(block.text);
       if (block.type === "thinking" && typeof block.thinking === "string" && block.thinking.trim()) bot.thoughts.push(block.thinking);
+      if (block.type === "thought" && typeof block.text === "string" && block.text.trim()) bot.thoughts.push(block.text);
     }
   });
   return out;
@@ -227,7 +233,7 @@ const voiceSettings = (s, more = {}) => ({
   ...state.settings,
   voiceLanguage: state.settings.freeVoiceLanguage || "",
   voiceCue: state.settings.freeCue === false ? "none" : "full",
-  voiceActing: state.settings.freeActing !== false,
+  voiceActing: state.settings.freeActing !== false && !!state.settings.apiKey,
   voiceWide: state.settings.freeWide === true,
   voices: s?.voices || {},
   ...more,
@@ -301,7 +307,7 @@ function renderChat() {
   $("btn-voices").hidden = !s || !voiceOn();
   drawCastState();
   sayItems = [];
-  $("empty-key").hidden = !!state.settings.apiKey;
+  $("empty-key").hidden = chatReady();
   if (!s) {
     $("chat-title").textContent = "";
     $("chat-sub").textContent = "";
@@ -402,7 +408,7 @@ function showError(text, kind = "error") {
 async function send(text) {
   const s = state.current;
   if (!s || state.busy) return;
-  if (!state.settings.apiKey) return openSettings();
+  if (!chatReady()) return openSettings();
   voice.stopVoice();
   notices.delete(s.id);
   if (text !== null) s.messages.push({ role: "user", content: withNote(s, text, s.messages.length) });
@@ -423,11 +429,12 @@ async function send(text) {
   draw();
 
   try {
-    const result = await runTurn({
-      client: makeClient(state.settings),
-      model: state.settings.model,
+    const viaGemini = chatGemini();
+    const result = await (viaGemini ? gemini.runTurn : runTurn)({
+      ...(viaGemini
+        ? { key: gemini.geminiKey(state.settings), base: state.settings.geminiBase, model: viaGemini }
+        : { client: makeClient(state.settings), model: state.settings.model, fallbacks: state.settings.fallbacks }),
       effort: state.settings.effort,
-      fallbacks: state.settings.fallbacks,
       showThinking: state.settings.showThinking,
       system: s.system,
       messages: s.messages,
@@ -669,13 +676,28 @@ async function setVoice(s, name, picked) {
 
 // --- dialogs -----------------------------------------------------------------
 
-function fillModels() {
+/** The Gemini model the chat runs on, or "" when it runs on Claude. */
+const chatGemini = () => (gemini.isGemini(state.settings.freeChat) ? state.settings.freeChat : "");
+/** Whether the key of the chat's model is here. */
+const chatReady = () => !!(chatGemini() ? gemini.geminiKey(state.settings) : state.settings.apiKey);
+
+function fillModels(chosen = chatGemini() || state.settings.model) {
   const sel = $("set-model");
   const models = state.settings.models?.length ? state.settings.models : DEFAULT_MODELS;
-  const ids = new Set(models.map((m) => m.id));
-  const list = ids.has(state.settings.model) ? models : [{ id: state.settings.model, name: state.settings.model }, ...models];
-  sel.innerHTML = list.map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)} (${escapeHtml(m.id)})</option>`).join("");
-  sel.value = state.settings.model;
+  const claude = gemini.isGemini(chosen) || models.some((m) => m.id === chosen) ? models : [{ id: chosen, name: chosen }, ...models];
+  const others = gemini.GEMINI_MODELS.some((m) => m.id === chosen) || !gemini.isGemini(chosen) ? gemini.GEMINI_MODELS : [{ id: chosen, name: chosen, price: "" }, ...gemini.GEMINI_MODELS];
+  sel.innerHTML =
+    `<optgroup label="Claude (Anthropic 키)">${claude.map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)} (${escapeHtml(m.id)})</option>`).join("")}</optgroup>` +
+    `<optgroup label="Gemini (Gemini 키)">${others.map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)}${m.price ? ` · ${escapeHtml(m.price)}` : ""}</option>`).join("")}</optgroup>`;
+  sel.value = chosen;
+  drawModelNote();
+}
+function drawModelNote() {
+  const viaGemini = gemini.isGemini($("set-model").value);
+  $("set-models-note").textContent = viaGemini
+    ? "Gemini로 대화합니다. 값은 100만 토큰당 달러(2026년 12월 기준)입니다. 음성 배정과 연기 지시는 계속 Claude가 맡아서 Anthropic 키가 있어야 켜집니다."
+    : "Claude Opus 5.6은 계정의 데이터 보존 기간이 30일이어야 쓸 수 있습니다.";
+  $("set-fallback").disabled = viaGemini;
 }
 
 function fillVoiceModels() {
@@ -705,7 +727,8 @@ function openSettings() {
   $("set-thinking").checked = !!state.settings.showThinking;
   $("set-fallback").checked = state.settings.fallbacks;
   $("set-base").value = state.settings.baseURL;
-  $("set-models-note").textContent = "Claude Opus 5.6은 계정의 데이터 보존 기간이 30일이어야 쓸 수 있습니다.";
+  $("set-gemini-key").value = state.settings.geminiKey || "";
+  $("set-gemini-base").value = state.settings.geminiBase || "";
   fillModels();
   $("set-xi-key").value = state.settings.xiKey || "";
   $("set-xi-base").value = state.settings.xiBase || "";
@@ -965,7 +988,7 @@ function readChat(raw) {
   if (!raw || typeof raw !== "object" || !isText(raw.id) || !/^[\w-]{8,64}$/.test(raw.id)) return null;
   if (!Array.isArray(raw.messages) || !isText(raw.system) || !isText(raw.scenario)) return null;
   // A block of a reply is kept as it came, since the model is sent it back unchanged; what the page draws of it must be text.
-  const block = (b) => b && typeof b === "object" && isText(b.type) && (b.type !== "text" || isText(b.text)) && (b.type !== "thinking" || b.thinking === undefined || isText(b.thinking));
+  const block = (b) => b && typeof b === "object" && isText(b.type) && (b.type !== "text" || isText(b.text)) && (b.type !== "thinking" || b.thinking === undefined || isText(b.thinking)) && (b.type !== "thought" || isText(b.text));
   const messages = raw.messages.filter((m) => m && (m.role === "user" || m.role === "assistant") && (isText(m.content) || (Array.isArray(m.content) && m.content.every(block))));
   if (messages.length !== raw.messages.length) return null;
   const word = (x, max = 40) => (isText(x) ? x.slice(0, max) : undefined);
@@ -1840,7 +1863,10 @@ $("btn-stop").onclick = () => state.abort?.abort();
 $("set-save").onclick = () => {
   Object.assign(state.settings, {
     apiKey: $("set-key").value.trim(),
-    model: $("set-model").value || DEFAULT_MODEL,
+    // A Gemini model is this page's own choice; the Claude model stays as it was, for what Claude still does.
+    ...(gemini.isGemini($("set-model").value) ? { freeChat: $("set-model").value } : { freeChat: "", model: $("set-model").value || DEFAULT_MODEL }),
+    geminiKey: $("set-gemini-key").value.trim(),
+    geminiBase: $("set-gemini-base").value.trim(),
     effort: $("set-effort").value,
     length: $("set-length").value,
     tone: $("set-tone").value,
@@ -1872,6 +1898,7 @@ $("set-save").onclick = () => {
   renderChat();
 };
 
+$("set-model").onchange = drawModelNote;
 $("set-models").onclick = async () => {
   const note = $("set-models-note");
   const apiKey = $("set-key").value.trim();
@@ -1881,8 +1908,8 @@ $("set-models").onclick = async () => {
     const models = await listModels(makeClient({ apiKey, baseURL: $("set-base").value.trim() }));
     if (!models.length) throw new Error("목록이 비어 있습니다.");
     state.settings.models = models;
-    fillModels();
-    note.textContent = `모델 ${models.length}개를 불러왔습니다. 키가 정상입니다.`;
+    fillModels($("set-model").value);
+    note.textContent = `Claude 모델 ${models.length}개를 불러왔습니다. 키가 정상입니다.`;
   } catch (err) {
     note.textContent = explain(err);
   }
@@ -1894,7 +1921,7 @@ $("composer").onsubmit = (e) => {
   const text = input.value.trim();
   if (!text || state.busy) return;
   // No key yet: keep what was typed and ask for the key.
-  if (!state.settings.apiKey) return openSettings();
+  if (!chatReady()) return openSettings();
   input.value = "";
   input.style.height = "";
   send(text);
@@ -1917,7 +1944,7 @@ $("btn-regen").onclick = () => {
   if (!s || state.busy) return;
   const i = lastUserIndex(s);
   if (i < 0) return;
-  if (!state.settings.apiKey) return openSettings();
+  if (!chatReady()) return openSettings();
   s.messages.length = i + 1;
   dropUsageFrom(s, i);
   dropNotesFrom(s, i + 1);

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>test</title>
-  <link rel="stylesheet" href="css/style.css?v=4d3dc04fee">
+  <link rel="stylesheet" href="css/style.css?v=6538754311">
 </head>
 <body>
 <div id="app">
@@ -40,7 +40,7 @@
     <div id="log"></div>
     <div id="empty">
       <p>새 대화에서 상황과 인물을 직접 적고 시작하세요.</p>
-      <p id="empty-key" hidden>먼저 <button id="btn-key" class="link">설정</button>에서 API 키를 넣어야 합니다.</p>
+      <p id="empty-key" hidden>먼저 <button id="btn-key" class="link">설정</button>에서 지금 고른 모델의 API 키를 넣어야 합니다.</p>
     </div>
     <form id="composer" hidden>
       <textarea id="input" rows="1" placeholder="메시지 (Enter 전송, Shift+Enter 줄바꿈)"></textarea>
@@ -78,6 +78,10 @@
     <label>Anthropic API 키
       <input id="set-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-...">
       <small>키는 이 브라우저에만 저장되고, 대화할 때 Anthropic API로만 전송됩니다. 공용 컴퓨터에서는 넣지 마세요.</small>
+    </label>
+    <label>Gemini API 키 (Gemini 모델로 대화할 때만)
+      <input id="set-gemini-key" type="password" autocomplete="off" spellcheck="false" placeholder="AIza…">
+      <small>Google AI Studio에서 받은 키입니다. 이 브라우저에만 저장되고 Gemini API로만 전송됩니다. 이미지 생성의 Gemini 키 칸을 비워 두면 이 키를 같이 씁니다.</small>
     </label>
     <label>모델
       <div class="row">
@@ -218,6 +222,9 @@
       <label>GitHub API 주소 (비우면 기본값)
         <input id="set-sync-base" type="url" placeholder="https://api.github.com">
       </label>
+      <label>Gemini API 주소 (비우면 기본값)
+        <input id="set-gemini-base" type="url" placeholder="https://generativelanguage.googleapis.com">
+      </label>
       <label>API 주소 (비우면 기본값)
         <input id="set-base" type="url" placeholder="https://api.anthropic.com">
       </label>
@@ -337,6 +344,6 @@
   </form>
 </dialog>
 
-<script type="module" src="js/app.js?v=4d3dc04fee"></script>
+<script type="module" src="js/app.js?v=6538754311"></script>
 </body>
 </html>

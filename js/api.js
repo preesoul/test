@@ -1,6 +1,6 @@
 // Talks to the Claude API from the browser with the official SDK.
 
-import Anthropic from "../vendor/anthropic-sdk.js?v=4d3dc04fee";
+import Anthropic from "../vendor/anthropic-sdk.js?v=6538754311";
 
 export { Anthropic };
 
@@ -87,7 +87,8 @@ export async function runTurn({ client, model, effort, system, messages, fallbac
         model,
         max_tokens: MAX_TOKENS,
         system,
-        messages,
+        // What another maker's model left in the chat for the page to show is not Claude's to read.
+        messages: messages.map((m) => (Array.isArray(m.content) && m.content.some((b) => b.type === "thought") ? { ...m, content: m.content.filter((b) => b.type !== "thought") } : m)),
         cache_control: { type: "ephemeral" },
         ...(NO_EFFORT.test(model) ? {} : { output_config: { effort } }),
         // The model thinks either way; this only asks for a readable summary of it.
