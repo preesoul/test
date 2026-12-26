@@ -373,7 +373,7 @@ const SCREEN =
 /** A form to be filled in: [ date: … | place: … | … ], or a run of status lines with blanks in them. */
 const FORM = /\[[^\]\n]*\|[^\]\n]*\|[^\]]*\]|^[^|\n]*[:：][^|\n]*\|[^|\n]*[:：][^|\n]*\|/m;
 /** Said of what is to be shown: that it always is, or where, or in what form. */
-const WHEN = /\b(?:always|must|every|each|output|format|append|at the (?:end|bottom|top|start|beginning))\b|출력|매 ?(?:턴|번)|마다|마지막에|맨 끝|하단|상단|반드시|항상|형식|양식|포맷/i;
+const WHEN = /\b(?:always|must|every|each|output|format|append|at the (?:end|bottom|top|start|beginning))\b|출력|매 ?(?:턴|번)|마다|마지막에|끝에|하단|상단|반드시|항상|형식|양식|포맷/i;
 const FACT =
   /^[\s\-*•·#>[(【]*(?:(?:full |real |first |last |nick|core |brief )?(?:name|age|gender|sex|race|species|birthday|nationality|hair|hairstyle|eyes?|face|height|weight|body|figure|dress|clothes|clothing|outfit|appearance|looks|personality|traits?|occupation|job|role|class|residence|home|background|backstory|likes?|dislikes?|hobby|hobbies|habits?|speech|speaking style|way of speaking|tone|relationships?|family|abilit(?:y|ies)|powers?|skills?|weapons?|weakness(?:es)?|goals?|fears?|secrets?|world|world ?view|setting|scenario|location|history|geography|factions?|culture|religion|politics|magic|이름|본명|별명|나이|연령|성별|종족|생일|국적|출신|신장|키|체중|몸무게|신체|체형|몸매|외모|외형|머리|눈|얼굴|복장|옷차림|의상|성격|기질|직업|직위|신분|소속|거주지|배경|과거|좋아하는|싫어하는|취미|습관|버릇|말투|어조|호칭|대사 ?예시|관계|가족|능력|특기|무기|약점|목표|두려움|비밀|세계관|세계|설정|지역|장소|도시|나라|국가|역사|지리|세력|문화|종교|정치|마법|종족)(?:[^:：\n]{0,24}))\**\s*[\])】]?\s*\**\s*[:：=(]/im;
 /** Headings under which a card puts its orders. */
@@ -442,6 +442,7 @@ export function cleanText(text, { heads = [], names = [], user = "", orders = fa
       else if (picture(s.head)) out.push(para);
       else if (screen || under) out.push(fact && !SCREEN.test(para) && bad < rows.length / 2 ? para : drop(para));
       else if (SCREEN.test(para) && WHEN.test(para) && !fact) out.push(drop(para));
+      else if (orders && SCREEN.test(para) && !fact) out.push(drop(para));
       else if ((orderly || orders) && bad && !fact) out.push(drop(para));
       else if (bad >= rows.length / 2 && !fact) out.push(drop(para));
       // One order among the facts goes alone.

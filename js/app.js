@@ -1,16 +1,16 @@
 // The page: sessions, the chat log, the dialogs.
 
-import { buildSystem, directorNote, sheetText, loreNow } from "./prompt.js?v=b9b7e35f5c";
-import { makeClient, listModels, runTurn, askOnce, explain, DEFAULT_MODEL } from "./api.js?v=b9b7e35f5c";
-import * as voice from "./voice.js?v=b9b7e35f5c";
-import { castVoices } from "./cast.js?v=b9b7e35f5c";
-import * as gemini from "./gemini.js?v=b9b7e35f5c";
-import * as picture from "./picture.js?v=b9b7e35f5c";
-import * as imagegen from "./imagegen.js?v=b9b7e35f5c";
-import * as sync from "./sync.js?v=b9b7e35f5c";
-import * as charx from "./charx.js?v=b9b7e35f5c";
-import * as cardsync from "./cardsync.js?v=b9b7e35f5c";
-import { dress, bare, plainReply, pictureList, panelsOf, withoutPanels, playedCard, cleanAround, castOf, sameName, isStatusLabel } from "./cardview.js?v=b9b7e35f5c";
+import { buildSystem, directorNote, sheetText, loreNow } from "./prompt.js?v=c41e07a9d2";
+import { makeClient, listModels, runTurn, askOnce, explain, DEFAULT_MODEL } from "./api.js?v=c41e07a9d2";
+import * as voice from "./voice.js?v=c41e07a9d2";
+import { castVoices } from "./cast.js?v=c41e07a9d2";
+import * as gemini from "./gemini.js?v=c41e07a9d2";
+import * as picture from "./picture.js?v=c41e07a9d2";
+import * as imagegen from "./imagegen.js?v=c41e07a9d2";
+import * as sync from "./sync.js?v=c41e07a9d2";
+import * as charx from "./charx.js?v=c41e07a9d2";
+import * as cardsync from "./cardsync.js?v=c41e07a9d2";
+import { dress, bare, plainReply, pictureList, panelsOf, withoutPanels, playedCard, cleanAround, castOf, sameName, isStatusLabel } from "./cardview.js?v=c41e07a9d2";
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = "barp.settings";

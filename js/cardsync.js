@@ -12,8 +12,8 @@
 // names the passphrase in force (the version of key.bin) and how the pictures are laid
 // out: parts made otherwise have other names, and are never taken for these.
 
-import * as charx from "./charx.js?v=b9b7e35f5c";
-import { SyncError, sealBytes, unsealBytes } from "./sync.js?v=b9b7e35f5c";
+import * as charx from "./charx.js?v=c41e07a9d2";
+import { SyncError, sealBytes, unsealBytes } from "./sync.js?v=c41e07a9d2";
 
 const PART = 2 * 1024 * 1024;
 const enc = new TextEncoder();
