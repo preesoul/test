@@ -81,6 +81,51 @@ export async function pictureUrl(id, n) {
   return urls.get(key);
 }
 
+/** The width over the height of a picture, from the head of its file. 0 where that does not say. */
+export function shapeOf(b, type) {
+  const v = new DataView(b.buffer || b, b.byteOffset || 0, b.byteLength);
+  const u = new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+  const over = (w, h) => (w > 0 && h > 0 ? w / h : 0);
+  try {
+    if (type === "image/png") return over(v.getUint32(16), v.getUint32(20));
+    if (type === "image/gif") return over(v.getUint16(6, true), v.getUint16(8, true));
+    if (type === "image/webp") {
+      const kind = String.fromCharCode(...u.subarray(12, 16));
+      if (kind === "VP8X") return over(1 + (v.getUint32(24, true) & 0xffffff), 1 + (v.getUint32(26, true) >>> 8));
+      if (kind === "VP8L") return over(1 + (v.getUint32(21, true) & 0x3fff), 1 + ((v.getUint32(21, true) >>> 14) & 0x3fff));
+      if (kind === "VP8 ") return over(v.getUint16(26, true) & 0x3fff, v.getUint16(28, true) & 0x3fff);
+    }
+    if (type === "image/jpeg")
+      for (let p = 2; p + 9 < u.length; ) {
+        if (u[p] !== 0xff) return 0;
+        const kind = u[p + 1];
+        if (kind >= 0xc0 && kind <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(kind)) return over(v.getUint16(p + 7), v.getUint16(p + 5));
+        p += kind === 0xff ? 1 : 2 + v.getUint16(p + 2);
+      }
+    if (type === "image/avif")
+      for (let p = 0; p + 16 < Math.min(u.length, 4096); p++) if (u[p] === 0x69 && u[p + 1] === 0x73 && u[p + 2] === 0x70 && u[p + 3] === 0x65) return over(v.getUint32(p + 8), v.getUint32(p + 12));
+  } catch {
+    // A file cut short says nothing.
+  }
+  return 0;
+}
+/** Measures those of a card's pictures in `list` that have not been, and notes it with the card. Answers whether anything is new. */
+export async function measure(card, list) {
+  const shapes = { ...card.shapes };
+  const left = list.filter((n) => !(n in shapes)).slice(0, 1500);
+  const icon = card.icon === undefined;
+  if (!left.length && !icon) return false;
+  for (const n of left) {
+    const row = await pictureRow(card.id, n);
+    shapes[n] = row ? Math.round(shapeOf(row.bytes, row.type) * 100) / 100 : 0;
+  }
+  if (known.get(card.id) !== card) return false;
+  card.shapes = shapes;
+  card.icon = !!(await pictureRow(card.id, ICON));
+  await tx("cards", "readwrite", (store) => store.put(card)).catch(() => {});
+  return true;
+}
+
 /** The card's own icon as a picture file, or null when it has none. */
 export async function cardIcon(id) {
   const row = await tx("files", "readonly", (store) => store.get([id, ICON]));

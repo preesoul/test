@@ -2,9 +2,8 @@
 // and shown in it, and everything else a card adds for RisuAI's screen (status windows, made-up web pages) is
 // taken out, so that a chat from a card reads, sounds and looks as any other chat here does, with pictures.
 
-import { plainName, setupOf } from "./charx.js?v=7be20d94f1";
-import { pickPicture } from "./cardpick.js?v=7be20d94f1";
-import { scrub, plainWords, cleanText, cleanLore, peopleIn, sameName, isStatusLabel } from "./cardclean.js?v=7be20d94f1";
+import { plainName, setupOf } from "./charx.js?v=d47a154329";
+import { scrub, plainWords, cleanText, cleanLore, peopleIn, sameName, isStatusLabel } from "./cardclean.js?v=d47a154329";
 
 // --- finding a picture by the name a reply gives it ---------------------------------
 
@@ -354,6 +353,13 @@ const IMG = /<img\b[^>]*?\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|[“”]([^“”]*)
 const IMG_LINE = /^\s*<img\b[^>]*>\s*$/i;
 const IMG_WHOLE = /(<img\b[^>]*>)/i;
 
+/** What stands in a dressed text for its picture `i`. */
+export const markOf = (i) => `${OPEN}${i}${SHUT}`;
+/** Which pictures stand in a stretch of dressed text. */
+export const marksIn = (text) => [...text.matchAll(MARK)].map((m) => Number(m[1]));
+/** A dressed text with its pictures as tags again, by the names they are shown under. */
+export const tagged = (text, frags) => text.replace(MARK, (m, i) => (frags[i]?.name ? `<img src="${frags[i].name}">` : "")).replace(/\n{3,}/g, "\n\n").trim();
+
 /** The words of a dressed text alone, as they are said or read by something other than the page. */
 export const bare = (text) =>
   String(text)
@@ -404,10 +410,11 @@ function retag(card, text) {
 /**
  * A reply as it is drawn: {text, frags}. In the text each picture is one mark, on a paragraph of its own; `frags` says
  * which: {n, name, asked, exact}, or null for one that is not to be had. `card` is null where the card is not on this device.
+ * `choose(asked, words)` answers the number of a picture in place of one the card has nothing like, or -1.
  */
-export function dress(card, text, { panels = [], live = false, seed = 0, about = null } = {}) {
+export function dress(card, text, { panels = [], live = false, seed = 0, choose = null } = {}) {
   const frags = [];
-  const mark = (frag) => `${OPEN}${frags.push(frag) - 1}${SHUT}`;
+  const mark = (frag) => markOf(frags.push(frag) - 1);
   let t = String(text ?? "").replace(/[\uE000\uE001]/g, "");
   // A tag that names its picture through a macro, or straight after the "img".
   t = t.replace(/<img\b[^<>]*\{\{\s*(?:img|image|asset|emotion|raw|path)::([^{}]+)\}\}[^<>]*>/gi, (m, name) => `<img src="${name.trim().replace(/["<>]/g, "")}">`);
@@ -433,8 +440,8 @@ export function dress(card, text, { panels = [], live = false, seed = 0, about =
     const asked = (a ?? b ?? c ?? d ?? "").trim();
     let hit = findPicture(card, asked, seed);
     // A name the card has nothing like, or an expression it lacks: the nearest feeling.
-    if (card && about && !hit?.sure) {
-      const n = pickPicture(card, { ...about, asked, text: words, seed });
+    if (card && choose && !hit?.sure) {
+      const n = choose(asked, words);
       if (n >= 0) hit = { n, exact: false };
     }
     return mark(hit ? { n: hit.n, name: plainName(card.pictures[hit.n]), asked, exact: hit.exact } : null);

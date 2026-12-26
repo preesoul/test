@@ -1,8 +1,9 @@
-// Which of a card's pictures goes with a moment, where the reply names none the card has. The model is asked for a
-// picture each time (js/prompt.js); this is for when it forgets, or writes a name of its own making. It goes by words
-// alone: the feeling a picture's name says, and the feeling the reply tells of.
+// Whose picture each of a card's pictures is, and which of them goes with a moment. The model is asked for pictures
+// (js/prompt.js); this is for when it names none, names a place alone, or writes a name of its own making. It goes by
+// the feeling a picture's name says and the reply tells of, and where there is none to go by, by the one everyday
+// picture of whoever speaks. What is a place and not a person is told by its name, or by being wider than it is high.
 
-import { plainName } from "./charx.js?v=7be20d94f1";
+import { plainName } from "./charx.js?v=d47a154329";
 
 // [feeling, how pictures of it are named, how a reply tells of it]. The more particular come first.
 const MOODS = [
@@ -19,12 +20,13 @@ const MOODS = [
   ["tired", /^(?:tired\w*|sleep\w*|exhaust\w*|drows\w*|졸림|졸린|피곤|잠|지침|지친)/, /하품|졸린|졸려|졸음|피곤|지친|지쳐|잠들|잠에|\byawn|\btired|\bsleep|\bexhaust/gi],
   ["think", /^(?:think\w*|serious\w*|ponder\w*|curious\w*|wonder\w*|생각|진지|고민|궁금|의문)/, /생각에 잠|곰곰|고민|진지|갸웃|궁금|턱을 (?:괴|짚)|\bthink|\bthought|\bserious|\bponder|\bcurious/gi],
   ["smile", /^(?:smil\w*|happ\w*|joy\w*|laugh\w*|grin\w*|cheer\w*|glad|delight\w*|excit\w*|미소|웃음|웃는|웃기|기쁨|기쁜|행복|즐거|신남|신난)/, /웃|미소|기뻐|기뻤|기쁜|기쁘|기쁨|반갑|반가|즐거|신나|신이 나|행복|환하게|\bsmil|\blaugh|\bgrin|\bhapp|\bcheer/gi],
-  ["neutral", /^(?:neutral|normal|default|base|basic|calm|idle|standard|plain|기본|평상|평소|무표정|보통|일반|평온)/, null],
+  ["neutral", /^(?:(?:neutral|normal|default|base|basic|calm|idle|standard|plain)(?![a-z])|기본|평상|평소|무표정|보통|일반|평온)/, null],
 ];
 /** What stands in for a feeling the card has no picture of. */
 const KIN = { kiss: ["love", "shy", "smile"], hug: ["love", "smile", "shy"], love: ["smile", "shy"], smug: ["smile"], scared: ["surprised", "sad"], cold: ["angry"], tired: ["sad"], shy: ["love", "surprised"], surprised: ["scared", "shy"], think: [], sad: ["scared"], angry: ["cold"], smile: ["love"] };
 
-const parts = (name) =>
+/** The words of a picture's name, without its numbers. */
+const words = (name) =>
   plainName(name)
     .replace(/([a-z])([A-Z])/g, "$1 $2")
     .normalize("NFC")
@@ -33,25 +35,6 @@ const parts = (name) =>
     .map((x) => x.replace(/^\d+|\d+$/g, ""))
     .filter(Boolean);
 const moodOf = (word) => MOODS.find(([, name]) => name.test(word))?.[0] || "";
-
-const read = new WeakMap();
-/** A card's pictures by what their names say: {mood, rest: the other words (who, in what clothes), words, numbers: [n]}. */
-function shelf(card) {
-  if (read.has(card)) return read.get(card);
-  const by = new Map();
-  card.pictures.forEach((name, n) => {
-    const words = parts(name);
-    const id = words.join(" ");
-    if (!by.has(id)) {
-      const at = words.findLastIndex((w) => moodOf(w));
-      by.set(id, { mood: at < 0 ? "" : moodOf(words[at]), rest: words.filter((_, i) => i !== at), words, numbers: [] });
-    }
-    by.get(id).numbers.push(n);
-  });
-  const out = [...by.values()].filter((f) => f.words.length);
-  read.set(card, out);
-  return out;
-}
 
 /** The feelings a text tells of, the strongest first. What is told of outweighs what is said. */
 export function moodsIn(text) {
@@ -65,62 +48,244 @@ export function moodsIn(text) {
     .map((m) => m.mood);
 }
 
-/** The word a card names somebody's pictures by ("seoyun" for 한서윤): one in their name, or one written beside it in the setup. */
-function wordFor(name, words, setup) {
-  const own = parts(name);
-  const flat = own.join("");
-  const direct = words.find((w) => own.includes(w) || (w.length > 1 && flat.includes(w)) || (/[가-힣]/.test(w) && w.length > 1 && w.includes(flat)));
-  if (direct) return direct;
-  const text = setup.normalize("NFC").toLowerCase();
-  let best = null;
-  for (const w of words) {
-    if (w.length < 3) continue;
-    for (let at = text.indexOf(w); at >= 0; at = text.indexOf(w, at + 1)) {
-      const before = text.lastIndexOf(name.toLowerCase(), at);
-      if (before >= 0 && at - before < 300 && (!best || at - before < best.d)) best = { w, d: at - before };
+// --- what a picture is of -------------------------------------------------------------
+
+/** Words of places, and of things that are nobody. */
+const PLACE =
+  /^(?:bgs?|backgrounds?|backdrop|scener(?:y|ies)|places?|locations?|landscape|maps?|rooms?|streets?|alley|city|town|village|school|class(?:room)?|cafe|coffee|restaurant|bar|shop|store|market|park|beach|sea|ocean|forest|woods|mountain|river|lake|house|home|mansion|apartment|kitchen|bath(?:room)?|bed(?:room)?|living(?:room)?|basement|office|hospital|library|hallway|corridor|hall|roof(?:top)?|station|subway|train|bus|car|hotel|church|temple|castle|dungeon|tavern|inn|gym|garden|yard|sky|night|day|morning|evening|sunset|sunrise|rain|snow|exterior|interior|outside|inside|logo|icon|cover|title|banner|ui|frame|button|item|배경|장소|풍경|지도|거리|길거리|골목|도시|시내|마을|학교|교실|교무실|카페|식당|술집|가게|상점|시장|공원|해변|바다|바닷가|숲|산속|강가|호수|집|집안|저택|아파트|현관|주방|부엌|욕실|화장실|침실|거실|사무실|회사|병원|도서관|복도|옥상|역|지하철|버스|호텔|교회|신전|성문|던전|여관|체육관|정원|마당|밤|낮|아침|저녁|노을|로고|아이콘|표지|아이템)$/;
+/** The same at the end of a longer word: 학교옥상, 카페내부. */
+const PLACE_END = /[가-힣](?:배경|풍경|장소|지도|거리|골목|마을|학교|교실|카페|식당|가게|상점|시장|공원|해변|바다|저택|현관|주방|부엌|욕실|침실|거실|사무실|병원|도서관|복도|옥상|지하철|호텔|교회|신전|던전|여관|체육관|정원|내부|외부|입구|방)$|^(?:배경|background|bg)/;
+const isPlace = (word) => PLACE.test(word) || PLACE_END.test(word);
+/** Clothes and the like: what somebody is in, and not who they are. */
+const WORN =
+  /^(?:dress|suit|uniform|school ?uniform|casual|swim(?:suit|wear)?|bikini|pajamas?|coat|hoodie|shirt|sweater|apron|maid|armou?r|underwear|lingerie|panty|panties|nude|naked|clothed|outfit|clothes|img|image|picture|pic|asset|emotion|face|standing|portrait|profile|main|full|half|upper|body|cg|교복|사복|정장|제복|수영복|비키니|잠옷|코트|평상복|속옷|알몸|나체|누드|옷|의상|이미지|그림|표정|감정|얼굴|스탠딩|전신|상반신|프로필|메인)$/;
+/** What is not shown by itself, but only where the picture before was of the kind. */
+const BARE =
+  /nud(?:e|ity)|naked|nsfw|sex|cum|orgasm|creampie|penis|cock|pussy|vagina|anal|anus|ass(?:hole)?$|breast|boob|nipple|tits|paizuri|fellatio|blowjob|handjob|cunnilingus|missionary|doggy|cowgirl|masturbat|ahegao|lingerie|underwear|pant(?:y|ies)|undress|clotheslift|grabbed|spread|lustful|aroused|알몸|나체|누드|섹스|야짤|삽입|사정|절정|자위|가슴|엉덩이|팬티|속옷|탈의|발정/i;
+const PLAIN_FACE = /^(?:main|face|standing|portrait|profile|full|front|메인|얼굴|스탠딩|전신|프로필)$/;
+
+// Names are compared by how they sound, as a card writes 유즈키 and calls her pictures "yuzuki".
+const HEAD = ["g", "kk", "n", "d", "tt", "r", "m", "b", "pp", "s", "ss", "", "j", "jj", "ch", "k", "t", "p", "h"];
+const VOWEL = ["a", "ae", "ya", "yae", "eo", "e", "yeo", "ye", "o", "wa", "wae", "oe", "yo", "u", "wo", "we", "wi", "yu", "eu", "ui", "i"];
+const TAIL = ["", "k", "k", "k", "n", "n", "n", "t", "l", "k", "m", "l", "l", "l", "p", "l", "m", "p", "p", "t", "t", "ng", "t", "t", "k", "t", "p", "t"];
+const latin = (x) =>
+  [...x.normalize("NFC")]
+    .map((ch) => {
+      const c = ch.charCodeAt(0) - 0xac00;
+      return c < 0 || c > 11171 ? ch : HEAD[Math.floor(c / 588)] + VOWEL[Math.floor((c % 588) / 28)] + TAIL[c % 28];
+    })
+    .join("")
+    .toLowerCase();
+/** The consonants alone, those that stand for one another as one. */
+const bones = (x) =>
+  latin(x)
+    .replace(/c(?=[eiy])/g, "s").replace(/sh/g, "s").replace(/ch|ts|z/g, "j").replace(/ph|f|v/g, "p").replace(/ck|q|c|g/g, "k").replace(/nk(?![aeiouwyr])/g, "n")
+    .replace(/x/g, "ks").replace(/th|d/g, "t").replace(/b/g, "p").replace(/l/g, "r").replace(/[^a-z]|[aeiouwy]/g, "").replace(/(.)\1+/g, "$1");
+function apart(a, b) {
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1), row[j] + 1, next[j - 1] + 1);
+    row = next;
+  }
+  return row[b.length];
+}
+/** The ways somebody is called: the whole name, its parts, and a Korean name without the family's. */
+function calls(name) {
+  const t = name.normalize("NFC").toLowerCase().trim();
+  const out = [t.replace(/[\s·.]+/g, ""), ...t.split(/[\s·.]+/)];
+  for (const x of [...out]) if (/^[가-힣]{3}$/.test(x)) out.push(x.slice(1));
+  return [...new Set(out)].filter((x) => x.length > 1 || /[가-힣一-鿿]/.test(x));
+}
+/** How surely a word is somebody's name: 0 to 100. */
+function likeness(name, word) {
+  let best = 0;
+  for (const call of calls(name)) {
+    if (call === word) return 100;
+    if (call.length > 1 && word.length > 1 && (word.includes(call) || (call.includes(word) && word.length * 2 >= call.length))) best = Math.max(best, 85);
+    const [a, b] = [latin(call), latin(word)];
+    if (!/^[a-z]+$/.test(a) || !/^[a-z]+$/.test(b)) continue;
+    if (a === b) best = Math.max(best, 95);
+    else if (a.length > 3 && apart(a, b) <= Math.floor(Math.max(a.length, b.length) / 4)) best = Math.max(best, 75);
+    else {
+      const [x, y] = [bones(call), bones(word)];
+      if (x === y && x.length > 1 && Math.abs(a.length - b.length) < 5) best = Math.max(best, x.length > 2 ? 72 : 60);
     }
   }
-  return best?.w || "";
+  return best;
 }
 
-/**
- * The number of the picture that suits a moment best, or -1 where nothing says enough to choose by.
- * `asked` is the name the reply gave, if any; `text` the words it stands with; `last` the number of the picture before;
- * `who` the one it is of and `names` all in the chat; `setup` what the card says of them.
- */
-export function pickPicture(card, { asked = "", text = "", last = -1, who = "", names = [], setup = "", seed = 0 }) {
-  if (!card?.pictures?.length) return -1;
-  let all = shelf(card);
-  const want = parts(asked).filter((w) => !/^(?:img|image|src|number)$/.test(w));
-  const before = last >= 0 ? all.find((f) => f.numbers.includes(last)) : null;
-  // Whose picture: only one of theirs will do.
-  if (names.length > 1) {
-    const words = [...new Set(all.flatMap((f) => f.rest))];
-    const word = words.find((w) => want.includes(w) && all.some((f) => f.rest[0] === w)) || (who && wordFor(who, words, setup));
-    if (!word) return -1;
-    all = all.filter((f) => f.rest.includes(word));
-  }
-  const asks = want.map(moodOf).filter(Boolean);
-  const moods = [...new Set([...asks.reverse(), ...moodsIn(text)])];
-  const near = moods.slice(0, 1).flatMap((m) => KIN[m] || []);
-  const plenty = new Map();
-  for (const f of all) plenty.set(f.rest.join(" "), (plenty.get(f.rest.join(" ")) || 0) + 1);
-  let best = null;
-  all.forEach((f, i) => {
-    // One whose name says no feeling is taken only for the very word asked for.
-    const named = want.filter((w) => f.words.includes(w)).length;
-    const exact = !f.mood && named && f.words.at(-1) === want.at(-1);
-    if (!f.mood && !exact) return;
-    const at = moods.indexOf(f.mood);
-    const feel = exact ? 40 : at >= 0 ? 40 - at * 6 : near.includes(f.mood) ? 14 - near.indexOf(f.mood) : f.mood === "neutral" ? 10 : -100;
-    if (feel < 0) return;
-    // The same clothes as before, or those the card has most feelings in.
-    const same = before && f.rest.length ? f.rest.filter((w) => before.rest.includes(w)).length / Math.max(f.rest.length, before.rest.length) : 0;
-    const score = feel + named * 8 + same * 80 + (before ? 0 : Math.min(plenty.get(f.rest.join(" ")), 20) / 2) - i / 10000;
-    if (!best || score > best.score) best = { f, score };
+const shelves = new WeakMap();
+/** A card's pictures in families that differ by their number alone. Where the name says no feeling, each is by itself: 1.png can be her and 2.png her street. */
+function shelf(card) {
+  if (shelves.has(card)) return shelves.get(card);
+  const by = new Map();
+  card.pictures.forEach((name, n) => {
+    const w = words(name);
+    const at = w.findLastIndex((x) => moodOf(x));
+    const place = w.some(isPlace);
+    const id = w.join(" ") + (at < 0 && !place ? `\n${n}` : "");
+    if (!by.has(id)) {
+      const rest = w.filter((_, i) => i !== at);
+      by.set(id, { mood: at < 0 ? "" : moodOf(w[at]), words: w, rest, ids: rest.filter((x) => !WORN.test(x) && !isPlace(x)), place, bare: BARE.test(plainName(name)), plain: w.some((x) => PLAIN_FACE.test(x)), numbers: [], owner: "" });
+    }
+    by.get(id).numbers.push(n);
   });
-  if (!best) return -1;
-  const own = best.f.numbers.filter((n) => n !== last);
-  const from = own.length ? own : best.f.numbers;
-  return from[Math.abs(seed) % from.length];
+  const list = [...by.values()];
+  const of = new Map(list.flatMap((f) => f.numbers.map((n) => [n, f])));
+  shelves.set(card, { list, of });
+  return { list, of };
+}
+/** The pictures whose shape has to be looked at to tell what they are: those whose name says no feeling. */
+export const unclear = (card) => shelf(card).list.filter((f) => !f.mood).map((f) => f.numbers[0]);
+/** One picture for each name in a card, its number aside: what is offered to pick from. */
+export const kinds = (card) => shelf(card).list.map((f) => f.numbers[0]);
+/** The word of a picture's name that may say whose it is, or "". */
+export const wordOf = (card, n) => shelf(card).of.get(n)?.ids[0] || "";
+
+/**
+ * A card's pictures sorted by whose they are, for a chat with `names` in it. `setup` is what the card says of them;
+ * `shapes` the width over the height of pictures, by number, as far as it is known; `seen` how often a word of a
+ * picture's name stood with whose lines ({name: {word: times}}); `basics` the picture the user has set for somebody
+ * ({name: picture's name}); `main` the one the card is named after.
+ */
+export function gallery(card, { names = [], setup = "", shapes = {}, seen = {}, basics = {}, main = "" }) {
+  const { list: all } = shelf(card);
+  const list = all.map((f) => ({ ...f, owner: "" }));
+  const at = new Map(list.flatMap((f) => f.numbers.map((n) => [n, f])));
+  const several = names.length > 1;
+  const set = (name) => card.pictures.findIndex((p) => plainName(p) === plainName(basics[name] || "\n"));
+
+  // Whose a word is. What the user has set is surest, then the name itself, then what stood with their lines, then the setup.
+  const whose = new Map();
+  const ids = [...new Set(list.flatMap((f) => f.ids))];
+  for (const name of names) {
+    const n = several ? set(name) : -1;
+    if (n >= 0 && at.get(n).ids[0]) whose.set(at.get(n).ids[0], name);
+  }
+  if (several) {
+    for (const word of ids) {
+      if (whose.has(word)) continue;
+      const by = names.map((name) => ({ name, v: likeness(name, word) })).sort((a, b) => b.v - a.v);
+      if (by[0].v >= 60 && by[0].v > (by[1]?.v || 0)) whose.set(word, by[0].name);
+    }
+    const told = new Set(whose.values());
+    // A word that is no name goes by where it stands only if a person can be told in its pictures: a lighthouse shown
+    // beside somebody's line is not theirs.
+    const human = new Set(list.filter((f) => f.mood || (shapes[f.numbers[0]] || 9) <= 1.15).flatMap((f) => f.ids));
+    const text = setup.normalize("NFC").toLowerCase();
+    for (const name of names) {
+      if (told.has(name)) continue;
+      const votes = Object.entries(seen[name] || {}).filter(([word]) => human.has(word) && !whose.has(word)).sort((a, b) => b[1] - a[1]);
+      if (votes.length && votes[0][1] > (votes[1]?.[1] || 0) && names.every((o) => o === name || (seen[o]?.[votes[0][0]] || 0) < votes[0][1])) {
+        whose.set(votes[0][0], name);
+        told.add(name);
+        continue;
+      }
+      // Written beside the name in the setup, with nobody else named between.
+      let best = null;
+      for (const word of ids) {
+        if (whose.has(word) || word.length < 2 || !human.has(word)) continue;
+        for (let i = text.indexOf(word); i >= 0; i = text.indexOf(word, i + 1)) {
+          const from = text.lastIndexOf(name.toLowerCase(), i);
+          if (from < 0 || i - from > 300 || names.some((o) => o !== name && text.slice(from + name.length, i).includes(o.toLowerCase()))) continue;
+          if (!best || i - from < best.d) best = { word, d: i - from };
+        }
+      }
+      if (best) whose.set(best.word, name), told.add(name);
+    }
+    // One left without pictures, and one lot of pictures left without a person.
+    const left = names.filter((name) => !told.has(name));
+    const lots = [...new Set(list.filter((f) => f.mood && f.ids.length && !f.ids.some((w) => whose.has(w))).map((f) => f.ids[0]))];
+    if (left.length === 1 && lots.length === 1) whose.set(lots[0], left[0]);
+  }
+  for (const f of list) f.owner = whose.get(f.ids.find((w) => whose.has(w))) || "";
+  for (const name of names) {
+    const n = set(name);
+    if (n >= 0) at.get(n).owner = name;
+  }
+
+  // What is nobody's: a place by its name, or a wide picture whose name says neither a feeling nor a person.
+  const shape = (f) => shapes[f.numbers[0]] || 0;
+  const own = !several && names[0] ? list.filter((f) => f.ids.some((w) => likeness(names[0], w) >= 60)) : [];
+  for (const f of list) f.back = !f.owner && !own.includes(f) && !f.mood && (f.place || shape(f) > 1.15);
+  // Where every picture is wide, that tells nothing.
+  const people = list.filter((f) => !f.back);
+  if (!people.length) for (const f of list) f.back = f.place && !(shape(f) && shape(f) < 0.95);
+  // The one a card is named after has the pictures that say no name. Without such a one, whoever comes first has them
+  // where they are of one person.
+  const lots = new Set(list.filter((f) => f.mood).map((f) => f.ids[0] || ""));
+  const chief = names.includes(main) ? main : !list.some((f) => f.owner) && lots.size < 2 ? names[0] : "";
+
+  /** Those of one person. A card about one has theirs alone, but for those of somebody else by name. */
+  const theirs = (name) => {
+    const mine = list.filter((f) => f.owner === name && !f.back);
+    if (several && (name !== chief || mine.some((f) => f.ids.some((w) => whose.get(w) === name)))) return mine;
+    if (!several && own.some((f) => !f.back)) return own.filter((f) => !f.back);
+    const rest = list.filter((f) => !f.back && (!f.owner || f.owner === name));
+    const unnamed = rest.filter((f) => !f.ids.length);
+    return several && unnamed.length ? unnamed : rest;
+  };
+  const like = (f, before) => (before && f.rest.length ? f.rest.filter((w) => before.rest.includes(w)).length / Math.max(f.rest.length, before.rest.length) : 0);
+  const best = (from, score) => {
+    let top = null;
+    from.forEach((f, i) => {
+      const v = score(f) - i / 100000;
+      if (v > 0 && (!top || v > top.v)) top = { f, v };
+    });
+    return top?.f || null;
+  };
+  const wide = new Map();
+  for (const f of list) wide.set(f.rest.join(" "), (wide.get(f.rest.join(" ")) || 0) + 1);
+
+  /** The family of somebody's everyday picture. There is one wherever they have a picture at all. */
+  const everyday = (name, before = null) =>
+    best(theirs(name), (f) => 100 + (f.mood === "neutral" ? 60 : f.plain ? 45 : !f.mood && f.ids.length === f.words.length && f.ids.length < 3 ? 35 : f.mood === "smile" ? 30 : f.mood ? 5 : 10) + (f.bare && !before?.bare ? -90 : 0) + (shape(f) && shape(f) < 1 ? 4 : 0) + (f.ids.length || f.place ? 0 : 6) + (before ? like(f, before) * 80 : Math.min(wide.get(f.rest.join(" ")), 10)));
+
+  return {
+    /** Whether a picture shows a person, and not a place or a thing. */
+    person: (n) => at.has(n) && !at.get(n).back,
+    owner: (n) => at.get(n)?.owner || "",
+    mine: (name) => theirs(name).flatMap((f) => f.numbers),
+    /** The number of somebody's everyday picture, or -1. */
+    basic: (name) => {
+      const n = set(name);
+      return n >= 0 ? n : (everyday(name)?.numbers[0] ?? -1);
+    },
+    /**
+     * The number of the picture of `name` that suits a moment, or -1 where they have none. `asked` is a name the reply gave
+     * that the card does not have, `text` the words it stands with, `last` the picture of them before.
+     */
+    choose(name, { asked = "", text = "", last = -1, seed = 0 } = {}) {
+      let who = name;
+      const want = words(asked).filter((w) => !WORN.test(w) || /^(?:dress|suit|uniform|nude|casual|swimsuit|교복|사복|정장|수영복|잠옷)$/.test(w));
+      if (several) {
+        const said = want.map((w) => whose.get(w)).find(Boolean) || names.find((o) => want.some((w) => likeness(o, w) >= 85));
+        who = said || name;
+        if (!who) return -1;
+      }
+      const from = theirs(who);
+      const before = last >= 0 && (at.get(last)?.owner || "") === (several ? who : at.get(last)?.owner || "") ? at.get(last) : null;
+      const moods = [...new Set([...want.map(moodOf).filter(Boolean).reverse(), ...moodsIn(text)])];
+      const near = moods.slice(0, 1).flatMap((m) => KIN[m] || []);
+      const found = moods.length || want.length
+        ? best(from, (f) => {
+            const named = want.filter((w) => f.words.includes(w)).length;
+            const exact = !f.mood && named && f.words.at(-1) === want.at(-1);
+            const i = moods.indexOf(f.mood);
+            const feel = exact ? 40 : f.mood && i >= 0 ? 40 - i * 6 : near.includes(f.mood) ? 14 - near.indexOf(f.mood) : 0;
+            if (!feel || (f.bare && !named && !before?.bare)) return 0;
+            return feel + named * 8 + like(f, before) * 80 + (before ? 0 : Math.min(wide.get(f.rest.join(" ")), 20) / 2);
+          })
+        : null;
+      // No feeling to go by, or no picture of it: the everyday one, always the same.
+      const n = set(who);
+      const basic = found ? null : everyday(who, before);
+      if (!found) return n >= 0 && !(before?.bare && basic && !at.get(n).bare) ? n : (basic?.numbers[0] ?? -1);
+      // In other clothes than those of a moment ago only where the feeling is worth it.
+      const other = found.numbers.filter((x) => x !== last);
+      const pool = other.length ? other : found.numbers;
+      return pool[Math.abs(seed) % pool.length];
+    },
+  };
 }

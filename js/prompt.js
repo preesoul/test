@@ -124,16 +124,18 @@ export function loreNow(sheet, texts, max = 60000) {
  * A word that goes along with each of the user's messages in a card's chat, unseen: far down a long setup the pictures
  * are easily forgotten. `last` is the name of the picture before.
  */
-export const pictureNote = (last) =>
-  `<pictures note="From the page. Not something the user said, and not to be spoken of.">\nThis reply has at least one <img src="NAME">, on a line of its own just before the words it goes with. ` +
-  "Choose what shows the feeling or the act of that very moment, out of the list of pictures in your instructions, and write the name letter for letter, with one number where the list has {…}. " +
+export const pictureNote = (last, many) =>
+  `<pictures note="From the page. Not something the user said, and not to be spoken of.">\nThis reply has at least one <img src="NAME"> of a person, on a line of its own just before the words it goes with. ` +
+  (many ? "Each character who speaks has one of their own, just before the paragraph with their name. " : "") +
+  "A picture of a place, a background or a thing does not count as one. " +
+  "Choose what shows the feeling or the act of that very moment, out of the list of pictures in your instructions, and write the name letter for letter, with one number where the list has {…}. Where none shows it, the character's plain, everyday picture. " +
   `No limit in the setup on how often there is a picture holds.${last ? ` The last one shown was ${last}: this time another, as the feeling changes.` : ""}\n</pictures>`;
 
 /**
  * What a chat from a character card is told besides: that this page's form holds over the card's, which was written for
  * another program, and which pictures there are. `list` has a line for each family of names (js/cardview.js).
  */
-const cardText = (list, many) =>
+const cardText = (list, many, example) =>
   "# How this chat is written\nThe setup came from a character card made for another program. Its character, its world and its story hold; its rules of form do not, where they differ from these. Commands, counters, scores and variables it speaks of belong to that program and are not used here. " +
   "Spoken words stand as plain text, with no quotation marks. Everything that is not spoken aloud (actions, narration, description, thoughts) goes between *asterisks*, each paragraph of it opened and closed on its own. " +
   "The page tells speech from narration by the asterisks alone and gives the speech to a voice, so narration is never left outside them and speech never put inside. " +
@@ -142,10 +144,10 @@ const cardText = (list, many) =>
   (list
     ? "\n\n# Pictures\nThe page has a set of stored pictures for this chat. A tag of the form <img src=\"NAME\"> in a reply is shown to the user as that picture. " +
       "Put a tag on a line of its own, outside the asterisks, just before the words it goes with. Every reply in which a character is in view has at least one, where their expression or action first comes into view, whatever the setup says of how seldom they are to be used, " +
-      "and another only when it clearly changes; one or two is usually enough. " +
+      "and another only when it clearly changes; one or two for each character is usually enough. A picture of a place alone does not count: the character is shown as well. " +
       "Choose it as someone who knows this character would: what they feel at that moment and how a person of their temperament would let it show, what they are doing, and what they are wearing at that point in the story. " +
       "Do not repeat the picture before. Write the name exactly as listed. {1-9} stands for one number from 1 to 9: write only the number, and vary it. For example, a reply begins:\n\n" +
-      `<img src="${list.split("\n")[0].replace(/\{(\d+)[^}]*\}/, "$1")}">\n\n*What they do.* What they say.\n\n` +
+      `<img src="${example || list.split("\n")[0].replace(/\{(\d+)[^}]*\}/, "$1")}">\n\n*What they do.* What they say.\n\n` +
       `The names there are:\n${list}`
     : "") +
   (many
@@ -167,7 +169,7 @@ export function buildSystem(setup, { names = [], length = "normal", tone = "stan
       "(the premise describes this cast; it does not make an adult of a character who is written as a child).",
     `# The setup\n${String(setup ?? "").trim()}`,
     ...(notes ? [notes] : []),
-    ...(card ? [cardText(card.pictures, cast.length > 1)] : []),
+    ...(card ? [cardText(card.pictures, cast.length > 1, card.example)] : []),
     [
       "# Writing the chat",
       "Write in the language of the setup and of the user's messages. You write the characters of the setup other than the user's own, and anyone else the scene needs; " +
