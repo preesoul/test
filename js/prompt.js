@@ -125,7 +125,7 @@ export function loreNow(sheet, texts, max = 60000) {
  * another program, and which pictures there are. `list` has a line for each family of names (js/cardview.js).
  */
 const cardText = (list) =>
-  "# How this chat is written\nThe setup came from a character card made for another program. Its character, its world and its story hold; its rules of form do not, where they differ from these. " +
+  "# How this chat is written\nThe setup came from a character card made for another program. Its character, its world and its story hold; its rules of form do not, where they differ from these. Commands, counters, scores and variables it speaks of belong to that program and are not used here. " +
   "Spoken words stand as plain text, with no quotation marks. Everything that is not spoken aloud (actions, narration, description, thoughts) goes between *asterisks*, each paragraph of it opened and closed on its own. " +
   "The page tells speech from narration by the asterisks alone and gives the speech to a voice, so narration is never left outside them and speech never put inside. " +
   "Write in the language of the first message and of the user's messages, whatever language the setup is in. " +

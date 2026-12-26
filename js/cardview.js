@@ -2,7 +2,8 @@
 // and shown in it, and everything else a card adds for RisuAI's screen (status windows, made-up web pages) is
 // taken out, so that a chat from a card reads, sounds and looks as any other chat here does, with pictures.
 
-import { plainName } from "./charx.js?v=6a07982f31";
+import { plainName, setupOf } from "./charx.js?v=5ffdcd8dba";
+import { scrub, plainWords, cleanText, cleanLore } from "./cardclean.js?v=5ffdcd8dba";
 
 // --- finding a picture by the name a reply gives it ---------------------------------
 
@@ -136,11 +137,28 @@ const MACRO_IMG = /\{\{\s*(?:img|image|asset|emotion|raw|path)::([^{}]+)\}\}/gi;
 const drawsPicture = (script) => {
   MACRO_IMG.lastIndex = 0;
   if (!MACRO_IMG.test(script.out)) return false;
-  const rest = script.out.replace(/<style\b[\s\S]*?<\/style>/gi, "").replace(MACRO_IMG, "").replace(/<[^>]*>/g, "");
+  // What stands around it, conditions included, is RisuAI's.
+  const rest = script.out.replace(/<style\b[\s\S]*?<\/style>/gi, "").replace(MACRO_IMG, "").replace(/<[^>]*>/g, "").replace(CONTROL, "");
   return !/[\p{L}\p{N}$]/u.test(rest);
 };
-/** Whether a display script draws a panel of its own out of a block the model is told to write. */
-const drawsPanel = (script) => !drawsPicture(script) && /<[a-z!]/i.test(script.out);
+const CONTROL = /\{\{\s*[#/:](?:[^{}]|\{\{(?:[^{}]|\{\{(?:[^{}]|\{\{[^{}]*\}\})*\}\})*\}\})*\}\}/g;
+/** A pattern as plain letters where it stands for itself: what is left of it without its classes, counts and groups. */
+const literal = (pattern) => pattern.replace(/\\[a-zA-Z](?:\{[^}]*\})?/g, "").replace(/\(\?(?:<[a-zA-Z]\w*>|[:=!]|<[=!])/g, "(").replace(/(?<!\\)\[(?:\\.|[^\]\\])*\]/g, "");
+const groupsIn = (pattern) => (pattern.match(/(?<!\\)\((?!\?(?:[:=!]|<[=!]))/g) || []).length;
+/**
+ * Whether a display script draws a panel of its own out of a block the model is told to write. One that only colours
+ * what is said, or sets a name beside it, is none: what it matches is the story itself.
+ */
+const drawsPanel = (script) => {
+  if (drawsPicture(script) || !/<[a-z!]/i.test(script.out)) return false;
+  const plain = literal(script.in);
+  const parts = groupsIn(script.in);
+  const lettered = /\p{L}/u.test(plain);
+  // "…", *…*, 'name: …'
+  if (parts <= 2 && !lettered) return false;
+  if (parts <= 2 && !/^[\s^]*(?:\\?[[<{(|#@`【〔《〈]|\p{Extended_Pictographic})/u.test(script.in)) return false;
+  return true;
+};
 /** The patterns of the blocks a card draws panels from: [{in, flags}]. Kept with the chat, as every device needs them. */
 export function panelsOf(card) {
   let size = 0;
@@ -193,8 +211,6 @@ export function withoutPanels(text, panels) {
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
-/** Whether a text (an entry of lore) is there only to have the model write such a block. */
-export const isForPanel = (text, panels) => panels.map((p) => opening(p.in)).some((h) => h && text.replace(/\s+/g, "").includes(h));
 
 const slow = new Set();
 /** A reply without the blocks its card would draw panels from. Where nothing else was said it is left as it is. */
@@ -218,6 +234,44 @@ function withoutBlocks(text, panels, live) {
   if (t === text) return text;
   t = t.replace(/```[^\n`]*\s*```/g, "").replace(/\n{3,}/g, "\n\n").trim();
   return t || live ? t : text;
+}
+
+// --- a card as this page plays it -------------------------------------------------------
+
+/**
+ * A card's words without its orders and screens (js/cardclean.js), with the names filled in: {setup, lore, greetings,
+ * panels, cut: {parts, lore}}. `firsts` are the greetings in the card's own order, those with no words among them. `lore` has a place for every entry of the card, null for one that is left out.
+ * `whole` gives them as the card has them, only filled in.
+ */
+export function playedCard(card, who, whole = false) {
+  const env = { ...who, vars: card.vars };
+  const panels = panelsOf(card);
+  const fill = (x) => plainWords(x, env);
+  const asked = { heads: panels.map((p) => opening(p.in)).filter(Boolean), names: indexOf(card).families.map((f) => f.stem).filter((n) => n.length > 3), who, user: who.user };
+  const cut = { parts: 0, lore: 0 };
+  const clean = (x, orders) => {
+    if (whole) return fill(x);
+    const { text, cut: n } = cleanText(fill(x), { ...asked, orders });
+    cut.parts += n;
+    return text;
+  };
+  const words = {};
+  for (const k of ["description", "personality", "scenario", "examples"]) words[k] = clean(card[k], false);
+  for (const k of ["system", "depth", "after"]) words[k] = clean(card[k], true);
+  const lore = card.lore.map((e) => {
+    const kept = whole ? { ...e, title: fill(e.title), text: fill(e.text) } : cleanLore(e, { ...asked, vars: card.vars });
+    if (!kept) cut.lore++;
+    return kept;
+  });
+  const firsts = card.greetings.map((g) => plainReply(fill(g), panels));
+  return { setup: setupOf(words) || card.name, lore, firsts, greetings: firsts.filter((g) => /\p{L}/u.test(g)), panels, cut };
+}
+
+/** A setup the user has rewritten, without the orders and screens in the parts `own` knows for the card's. */
+export function cleanAround(card, text, who, own) {
+  const heads = panelsOf(card).map((p) => opening(p.in)).filter(Boolean);
+  const names = indexOf(card).families.map((f) => f.stem).filter((n) => n.length > 3);
+  return cleanText(plainWords(text, { ...who, vars: card.vars }), { heads, names, user: who.user, only: own }).text;
 }
 
 // --- the form this page writes in -------------------------------------------------------
@@ -306,7 +360,7 @@ function fillMatch(out, whole, groups, named) {
 }
 
 /** What a card's reply says, in this page's form and without the card's own blocks. Picture tags are left as written. */
-export const plainReply = (text, panels, live = false) => pageForm(withoutBlocks(String(text ?? "").replace(/<!--[\s\S]*?-->/g, ""), panels || [], live).replace(/\n[ \t]*(?:-{3,}|_{3,}|\*{3,})[ \t]*(?=\n|$)/g, "\n").replace(/\n{3,}/g, "\n\n").trimEnd());
+export const plainReply = (text, panels, live = false) => pageForm(scrub(withoutBlocks(String(text ?? "").replace(/<!--[\s\S]*?-->/g, ""), panels || [], live), live).replace(/\n[ \t]*(?:-{3,}|_{3,}|\*{3,})[ \t]*(?=\n|$)/g, "\n").replace(/\n{3,}/g, "\n\n").trimEnd());
 
 /**
  * A reply as it is drawn: {text, frags}. In the text each picture is one mark, on a paragraph of its own; `frags` says
@@ -316,13 +370,15 @@ export function dress(card, text, { panels = [], live = false, seed = 0 } = {}) 
   const frags = [];
   const mark = (frag) => `${OPEN}${frags.push(frag) - 1}${SHUT}`;
   let t = String(text ?? "").replace(/[\uE000\uE001]/g, "");
+  // A tag that names its picture through a macro, or straight after the "img".
+  t = t.replace(/<img\b[^<>]*\{\{\s*(?:img|image|asset|emotion|raw|path)::([^{}]+)\}\}[^<>]*>/gi, (m, name) => `<img src="${name.trim().replace(/["<>]/g, "")}">`);
   // The end of a reply still being written can be half a tag.
   if (live) t = t.replace(/<(?:i(?:m(?:g[^>]*)?)?)?$/i, "").replace(/\{(?:\{[^{}]*\}?)?$/, "");
   // A card with picture tags of another form has a script that says which picture each stands for.
   for (const s of (card?.scripts || []).filter(drawsPicture)) {
     try {
       t = t.replace(new RegExp(s.in, s.flags), (whole, ...rest) => {
-        if (/^<img\b/i.test(whole)) return whole;
+        if (/^<img\b[^>]*\bsrc\s*=/i.test(whole)) return whole;
         const named = rest.at(-1) && typeof rest.at(-1) === "object" ? rest.pop() : null;
         return [...fillMatch(s.out, whole, rest.slice(0, -2), named).matchAll(MACRO_IMG)].map((m) => `<img src="${m[1].trim().replace(/["<>]/g, "")}">`).join("");
       });
@@ -330,6 +386,7 @@ export function dress(card, text, { panels = [], live = false, seed = 0 } = {}) 
       // A script that cannot run here changes nothing.
     }
   }
+  t = t.replace(/<img\s*[=:]\s*["'“]?([^"'“”<>]+)["'”]?\s*\/?>/gi, (m, name) => `<img src="${name.trim()}">`);
   t = plainReply(t.replace(MACRO_IMG, (m, name) => `<img src="${name.trim().replace(/["<>]/g, "")}">`), panels, live);
   t = t.replace(IMG, (m, a, b, c, d) => {
     const asked = (a ?? b ?? c ?? d ?? "").trim();

@@ -1,16 +1,16 @@
 // The page: sessions, the chat log, the dialogs.
 
-import { buildSystem, directorNote, sheetText, loreNow } from "./prompt.js?v=6a07982f31";
-import { makeClient, listModels, runTurn, askOnce, explain, DEFAULT_MODEL } from "./api.js?v=6a07982f31";
-import * as voice from "./voice.js?v=6a07982f31";
-import { castVoices } from "./cast.js?v=6a07982f31";
-import * as gemini from "./gemini.js?v=6a07982f31";
-import * as picture from "./picture.js?v=6a07982f31";
-import * as imagegen from "./imagegen.js?v=6a07982f31";
-import * as sync from "./sync.js?v=6a07982f31";
-import * as charx from "./charx.js?v=6a07982f31";
-import * as cardsync from "./cardsync.js?v=6a07982f31";
-import { dress, bare, plainReply, pictureList, panelsOf, withoutPanels, isForPanel } from "./cardview.js?v=6a07982f31";
+import { buildSystem, directorNote, sheetText, loreNow } from "./prompt.js?v=5ffdcd8dba";
+import { makeClient, listModels, runTurn, askOnce, explain, DEFAULT_MODEL } from "./api.js?v=5ffdcd8dba";
+import * as voice from "./voice.js?v=5ffdcd8dba";
+import { castVoices } from "./cast.js?v=5ffdcd8dba";
+import * as gemini from "./gemini.js?v=5ffdcd8dba";
+import * as picture from "./picture.js?v=5ffdcd8dba";
+import * as imagegen from "./imagegen.js?v=5ffdcd8dba";
+import * as sync from "./sync.js?v=5ffdcd8dba";
+import * as charx from "./charx.js?v=5ffdcd8dba";
+import * as cardsync from "./cardsync.js?v=5ffdcd8dba";
+import { dress, bare, plainReply, pictureList, panelsOf, withoutPanels, playedCard, cleanAround } from "./cardview.js?v=5ffdcd8dba";
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = "barp.settings";
@@ -150,7 +150,7 @@ function seekCard(s) {
       if (state.current?.card?.id === id && !state.busy) renderChat();
     });
 }
-const CARD_FORM = 2;
+const CARD_FORM = 3;
 const panelsIn = (s) => s.card.panels || panelsOf(cardOf(s));
 /** A reply with its pictures set apart: {text, frags}. As it is, where the chat has no card. */
 const dressed = (s, texts, more = {}) => {
@@ -184,15 +184,46 @@ function spokenIn(s) {
 }
 /** What a card says of its character, without how it is to be played: what a voice is looked for from. */
 const characterOf = (s) => (s.scenario || "").split(/^## (?:Example dialogue|How it is played)$/m)[0];
-/** The setup and lore of a card chat as this page plays them, without what the card says for RisuAI's screen. */
-function tidyCard(s) {
-  const panels = panelsIn(s);
-  s.card.panels = panels;
-  s.scenario = withoutPanels(s.scenario, panels) || s.scenario;
+/** Which of a card's greetings a text was made from: the one most of its words stand in. -1 for none. */
+function greetingOf(card, text) {
+  const words = [...new Set(text.match(/[\p{L}\p{N}]{2,}/gu) || [])];
+  const had = card.greetings.map((g) => words.filter((w) => g.includes(w)).length);
+  const best = had.indexOf(Math.max(...had, 0));
+  return words.length && had[best] >= words.length * 0.7 ? best : -1;
+}
+/**
+ * The setup and lore of a card chat put into the form this page plays cards in: without the card's orders to the model
+ * and its screens. What the user wrote or rewrote is left alone; only what stands there as the card had it is replaced.
+ */
+function tidyCard(s, card) {
+  const who = { char: s.card.name, user: s.card.user };
+  const now = playedCard(card, who);
+  const said = (x) => (x || "").trim();
+  const olds = [s.card.panels || [], []];
+  const before = olds.map((panels) => said(withoutPanels(charx.fillIn(charx.setupOf(card), who), panels)));
+  if (before.includes(said(s.scenario))) s.scenario = now.setup;
+  else {
+    // Rewritten by the user: the card's own paragraphs are cleaned where they still stand, and nothing else is.
+    const flat = (x) => x.replace(/\s+/g, " ").trim();
+    const own = flat(before[1]) + "\n" + flat(playedCard(card, who, true).setup);
+    s.scenario = cleanAround(card, s.scenario, who, (x) => own.includes(flat(x))) || s.scenario;
+  }
   if (s.sheet?.lore) {
-    s.sheet = cleanSheet({ ...s.sheet, lore: s.sheet.lore.filter((e) => !isForPanel(e.text, panels)) });
+    const was = new Map(card.lore.map((e, i) => [said(charx.fillIn(e.text, who)), i]));
+    const lore = s.sheet.lore.map((e) => {
+      const i = was.get(said(e.text));
+      if (i === undefined) return e;
+      const kept = now.lore[i];
+      return kept && { ...e, title: e.title && kept.title ? kept.title : e.title, text: kept.text, ...(kept.off ? { off: true } : {}) };
+    });
+    s.sheet = cleanSheet({ ...s.sheet, lore: lore.filter(Boolean) });
     if (!Object.keys(s.sheet).length) delete s.sheet;
   }
+  // The card's first line was written into the chat as this page then read it, at times without what is said in it.
+  const first = s.card.greeted && s.messages[1]?.role === "assistant" && Array.isArray(s.messages[1].content) ? s.messages[1].content.find((b) => b.type === "text") : null;
+  const again = first && greetingOf(card, first.text);
+  if (again >= 0 && /\p{L}/u.test(now.firsts[again] || "")) first.text = now.firsts[again];
+  s.card.panels = now.panels;
   s.card.form = CARD_FORM;
   s.system = systemOf(s);
 }
@@ -202,16 +233,18 @@ async function bringUp(s) {
   if (!s?.card || s.card.form === CARD_FORM || state.busy) return;
   const card = await charx.getCard(s.card.id).catch(() => null);
   if (s.card.form === CARD_FORM || state.busy || sameChat(s) !== s) return;
-  // Its card is on another device: done there, or here once the file is opened.
-  if (!card && !s.card.panels) return;
-  tidyCard(s);
+  // Its card is on another device: done there, or here once the card has come.
+  if (!card) return;
+  // One in the form before this one has its voices already.
+  const voiced = s.card.form === 2;
+  tidyCard(s, card);
   if (s.messages.length) s.revise = s.messages.length;
   await saveSession(s);
   if (state.current === s && !state.busy) renderChat();
   // Voices looked for in the language of the setup rather than the one spoken are looked for again,
   // unless the user picked one. The ones there were stay among the candidates.
   const picked = Object.keys(s.cast?.avoided || {}).length;
-  if (!picked && (!s.cast || (!state.settings.freeVoiceLanguage && s.cast.language !== spokenIn(s))) && voiceOn() && state.settings.freeCast !== false && state.settings.apiKey) cast(s);
+  if (!voiced && !picked && (!s.cast || (!state.settings.freeVoiceLanguage && s.cast.language !== spokenIn(s))) && voiceOn() && state.settings.freeCast !== false && state.settings.apiKey) cast(s);
 }
 /** Whether nothing has been said yet but the card's own first line, which is not the model's to write again. */
 const atGreeting = (s) => !!s?.card?.greeted && s.messages.length === 2 && s.messages[1].role === "assistant";
@@ -955,8 +988,14 @@ function openNew() {
 // The card the new chat is to start from, and what was filled in from it.
 const CARD_NOTE = $("new-card-note").textContent;
 const newCard = { card: null, filled: "", busy: false };
-/** A card as the setup of a chat here: without what it says for RisuAI's own screen. */
-const cardSetup = (card) => withoutPanels(charx.setupOf(card, cardWho(card)), panelsOf(card)) || card.name;
+/** A card as the setup of a chat here: without its orders to the model and what it says for RisuAI's own screen. */
+const cardSetup = (card) => playedCard(card, cardWho(card)).setup;
+/** What was left out of a card, in a few words for the user. */
+function cutNote(card) {
+  const { cut } = playedCard(card, cardWho(card));
+  const parts = [cut.parts && `시스템 지시와 화면용 글 ${cut.parts}곳`, cut.lore && `로어북 ${cut.lore}개`].filter(Boolean);
+  return parts.length ? ` 대화에 방해되는 ${parts.join(", ")}는 뺐습니다.` : "";
+}
 const cardWho = (card, user = $("new-user").value.trim()) => ({ char: card.nickname || card.name, user: user || "유저" });
 
 async function drawCardList(chosen = "") {
@@ -987,9 +1026,10 @@ function pickCard(card) {
   $("new-user-row").hidden = !/\{\{\s*user\s*\}\}|<user>/i.test(words);
   newCard.filled = $("new-scene").value = cardSetup(card);
   $("new-names").value = cleanName((card.nickname || card.name).replace(/[,，、]/g, " "));
-  $("new-greet-row").hidden = card.greetings.length < 2;
-  $("new-greet").innerHTML = card.greetings.map((g, i) => `<option value="${i}">${i ? `다른 첫 대사 ${i}` : "카드의 첫 대사로 시작"}</option>`).join("") + `<option value="">쓰지 않음</option>`;
-  $("new-greet").value = card.greetings.length ? "0" : "";
+  const { greetings } = playedCard(card, cardWho(card));
+  $("new-greet-row").hidden = greetings.length < 2;
+  $("new-greet").innerHTML = greetings.map((g, i) => `<option value="${i}">${i ? `다른 첫 대사 ${i}` : "카드의 첫 대사로 시작"}</option>`).join("") + `<option value="">쓰지 않음</option>`;
+  $("new-greet").value = greetings.length ? "0" : "";
   drawGreet();
   $("new-card-more").hidden = $("new-user-row").hidden && $("new-greet-row").hidden;
   $("new-create").disabled = false;
@@ -1005,7 +1045,7 @@ async function openCardFile(file, note) {
     const { card, had } = await charx.takeCard(file, (text) => (note.textContent = text));
     lacking.delete(card.id);
     syncListSet("nocard", card.id, false);
-    note.textContent = `${had ? "이미 있는 카드입니다" : "카드를 불러왔습니다"}: ${card.name}, 그림 ${card.pictures.length}장.`;
+    note.textContent = `${had ? "이미 있는 카드입니다" : "카드를 불러왔습니다"}: ${card.name}, 그림 ${card.pictures.length}장.${cutNote(card)}`;
     return card;
   } catch (err) {
     note.textContent = err instanceof charx.CardError ? err.message : `카드를 불러오지 못했습니다: ${err?.message || String(err)}`;
@@ -1039,10 +1079,10 @@ async function createSession() {
   const opts = { length: state.settings.length, tone: state.settings.tone };
   const { card } = newCard;
   const who = card && cardWho(card);
-  const panels = card ? panelsOf(card) : [];
+  const played = card && playedCard(card, who);
   // The card's first line, in this page's form: the model goes on as it begins, and the voices read by it.
-  const first = card && $("new-greet").value !== "" ? plainReply(charx.fillIn(card.greetings[Number($("new-greet").value)], who), panels) : "";
-  const sheet = card ? cleanSheet({ lore: card.lore.filter((e) => !isForPanel(e.text, panels)).map((e) => ({ ...e, text: charx.fillIn(e.text, who) })) }) : {};
+  const first = card && $("new-greet").value !== "" ? played.greetings[Number($("new-greet").value)] || "" : "";
+  const sheet = card ? cleanSheet({ lore: played.lore.filter(Boolean) }) : {};
   const pictures = card?.pictures.length ? pictureList(card) : "";
   if (card) state.settings.cardUser = $("new-user").value.trim();
   else state.settings.lastFree = setup;
@@ -1067,7 +1107,7 @@ async function createSession() {
         ]
       : [],
     ...(Object.keys(sheet).length ? { sheet } : {}),
-    ...(card ? { card: { id: card.id, name: who.char, user: who.user, list: pictures, scan: card.scan, greeted: !!first, panels, form: CARD_FORM } } : {}),
+    ...(card ? { card: { id: card.id, name: who.char, user: who.user, list: pictures, scan: card.scan, greeted: !!first, panels: played.panels, form: CARD_FORM } } : {}),
     ...(portrait ? { faces: { [names[0] || "상대"]: portrait } } : {}),
     notes: {},
     usage: {},
@@ -1189,6 +1229,7 @@ function openSetup() {
   $("setup-title").value = s.name || "";
   $("setup-names").value = (s.names || []).join(", ");
   $("setup-scene").value = s.scenario || "";
+  $("setup-card").hidden = !s.card;
   const sheet = cleanSheet(s.sheet);
   for (const key of SHEET_FIELDS) $(`setup-${key}`).value = sheet[key] || "";
   setupCards = new Map(Object.entries(sheet.cast || {}).map(([name, card]) => [name, { ...card }]));
@@ -1311,6 +1352,21 @@ $("card-file").onchange = async (e) => {
 };
 $("btn-setup").onclick = openSetup;
 $("setup-save").onclick = saveSetup;
+// The card's own words back in the dialog, orders and all, for the user to look through and save or not.
+$("setup-card").onclick = async () => {
+  const s = setupOf;
+  const card = s?.card && (await charx.getCard(s.card.id).catch(() => null));
+  if (setupOf !== s || !$("dlg-setup").open) return;
+  if (!card) return ($("setup-note").textContent = "이 기기에 카드가 없습니다.");
+  const played = playedCard(card, { char: s.card.name, user: s.card.user }, true);
+  // Entries the user has added or rewritten stay behind the card's.
+  const lore = cleanSheet({ lore: played.lore }).lore || [];
+  const cards = new Set([...lore, ...(cleanSheet({ lore: playedCard(card, { char: s.card.name, user: s.card.user }).lore.filter(Boolean) }).lore || [])].map((e) => e.text));
+  $("setup-scene").value = played.setup;
+  drawLore([...lore, ...readLore().filter((e) => e.text.trim() && !cards.has(e.text.trim()))].slice(0, LORE_MAX));
+  $("setup-lorebook").open = true;
+  $("setup-note").textContent = "카드 원문을 넣었습니다. 저장해야 바뀝니다.";
+};
 // Esc asks as the button does.
 $("dlg-setup").addEventListener("cancel", (e) => {
   const s = state.current;
@@ -1590,7 +1646,7 @@ function readChat(raw) {
             scan: Number.isInteger(raw.card.scan) ? Math.min(Math.max(raw.card.scan, 1), 50) : LORE_DEPTH,
             greeted: raw.card.greeted === true,
             ...(Array.isArray(raw.card.panels) ? { panels: raw.card.panels.filter((p) => isText(p?.in) && isText(p?.flags) && p.in.length <= 5000).slice(0, 40).map((p) => ({ in: p.in, flags: p.flags.slice(0, 8) })) } : {}),
-            ...(raw.card.form === CARD_FORM ? { form: CARD_FORM } : {}),
+            ...(raw.card.form === CARD_FORM || raw.card.form === 2 ? { form: raw.card.form } : {}),
           },
         }
       : {}),

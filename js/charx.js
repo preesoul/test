@@ -150,6 +150,7 @@ export function cleanCard(raw, id) {
       return false;
     }
   }).map((s) => ({ about: words(s.about, 60), in: s.in, out: s.out, flags: s.flags, order: Number(s.order) || 0 }));
+  if (isObject(raw.vars)) card.vars = Object.fromEntries(Object.entries(raw.vars).filter(([k, v]) => k !== "__proto__" && typeof v === "string").slice(0, 1000).map(([k, v]) => [k.slice(0, 200), v.slice(0, 5000)]));
   card.unused = { scripts: number(raw.unused?.scripts), triggers: number(raw.unused?.triggers), assets: number(raw.unused?.assets) };
   card.pictures = raw.pictures.map((n) => words(n, 200).replace(/[\u0000-\u001f"<>\uE000-\uF8FF]/g, ""));
   card.size = number(raw.size);
@@ -290,7 +291,9 @@ function readScripts(list) {
       return "";
     });
     flags = [...new Set(flags.replace(/[^gimsuv]/g, ""))].join("") || "u";
-    let good = one.type === "editdisplay" && !odd && !/^\s*@@/.test(one.out) && one.in.length <= 5000 && one.out.length <= 200000;
+    // One that puts a picture in place of a tag is used whatever else it asks for, so that the tag does not stand bare.
+    const pictures = /\{\{\s*(?:img|image|asset|emotion|raw|path)::/i.test(one.out) && !/\{\{/.test(one.in);
+    let good = (one.type === "editdisplay" || (one.type === "editoutput" && pictures)) && (!odd || pictures) && !/^\s*@@/.test(one.out) && one.in.length <= 5000 && one.out.length <= 200000;
     try {
       if (good) new RegExp(one.in, flags);
     } catch {
@@ -334,6 +337,16 @@ function readLore(book) {
     .slice(0, 400);
 }
 
+/** "name=value" lines as an object. */
+function varsOf(lines) {
+  const vars = {};
+  for (const line of text(lines, 50000).split("\n").slice(0, 1000)) {
+    const at = line.indexOf("=");
+    const name = line.slice(0, at).trim();
+    if (at > 0 && name !== "__proto__") vars[name] = line.slice(at + 1).trim();
+  }
+  return vars;
+}
 const NAMED_KINDS = /\.(webp|png|jpe?g|gif|avif)$/i;
 /** A picture's name as it is written in a chat: without the file ending some cards put on it. */
 export const plainName = (name) => String(name).replace(NAMED_KINDS, "");
@@ -361,6 +374,8 @@ function readCard(raw, module, zip) {
     const name = text(a.name, 200).replace(/[\u0000-\u001f"<>\uE000-\uF8FF]/g, "");
     if (name) pictures.push({ name, path });
   }
+  // What the card's variables hold when a chat begins: its conditions go by them (js/cardclean.js).
+  const vars = varsOf(risu.defaultVariables);
   const triggers = (Array.isArray(module?.trigger) ? module.trigger : []).filter((t) => (Array.isArray(t?.effect) ? t.effect : []).some((e) => e?.type !== "v2Header")).length;
   const greetings = [data.first_mes, ...(Array.isArray(data.alternate_greetings) ? data.alternate_greetings : [])].map((g) => text(g, 60000)).filter(Boolean).slice(0, 50);
   return {
@@ -379,6 +394,7 @@ function readCard(raw, module, zip) {
       lore: readLore(data.character_book),
       scan: Math.min(Math.max(Math.round(Number(data.character_book?.scan_depth)) || 5, 1), 50),
       scripts,
+      vars,
       // What the card has that this page does not run.
       unused: { scripts: skipped, triggers, assets: other },
     },
@@ -387,7 +403,7 @@ function readCard(raw, module, zip) {
   };
 }
 
-/** A card's words with its placeholders filled in: who the character is, who the user is. */
+/** What this page gave a chat before js/cardclean.js: the names alone filled in. A chat begun then is known by it. */
 export function fillIn(words, { char, user }) {
   return String(words || "")
     .replace(/\{\{\s*char\s*\}\}|<char>|<bot>/gi, () => char)
@@ -397,20 +413,18 @@ export function fillIn(words, { char, user }) {
 }
 
 /** The card as the setup of a chat: the text the user sees in the setup box, and can rewrite there. */
-export function setupOf(card, who) {
+export function setupOf(card) {
   const part = (title, words) => (words ? `## ${title}\n${words}` : "");
-  return fillIn(
-    [
-      card.description,
-      part("Personality", card.personality),
-      part("Scenario", card.scenario),
-      part("Example dialogue", card.examples),
-      part("How it is played", [card.system, card.depth, card.after].filter(Boolean).join("\n\n")),
-    ]
-      .filter(Boolean)
-      .join("\n\n"),
-    who,
-  ).trim();
+  return [
+    card.description,
+    part("Personality", card.personality),
+    part("Scenario", card.scenario),
+    part("Example dialogue", card.examples),
+    part("How it is played", [card.system, card.depth, card.after].filter(Boolean).join("\n\n")),
+  ]
+    .filter(Boolean)
+    .join("\n\n")
+    .trim();
 }
 
 /**
@@ -431,7 +445,14 @@ export async function takeCard(file, progress = () => {}) {
   }
   const module = readModule(zip.entries.has("module.risum") ? await readEntry(zip, "module.risum", LIMIT.picture).catch(() => null) : null);
   const { card, pictures, icon } = readCard(raw, module, zip);
-  const had = !!(await getCard(card.id));
+  const old = await getCard(card.id);
+  const had = !!old;
+  // The same file again: its pictures are here, and its words are read anew, as this page may read more of them now.
+  if (had) {
+    const now = { ...card, unused: { ...card.unused, assets: old.unused?.assets ?? card.unused.assets }, pictures: old.pictures, size: old.size, made: old.made };
+    await tx("cards", "readwrite", (store) => store.put(now));
+    known.set(card.id, now);
+  }
   if (!had) await keepPictures(zip, card, pictures, icon, progress);
   return { card: await getCard(card.id), had };
 }
