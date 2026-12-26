@@ -1,17 +1,17 @@
 // The page: sessions, the chat log, the dialogs.
 
-import { buildSystem, directorNote, sheetText, loreNow, pictureNote } from "./prompt.js?v=d47a154329";
-import { makeClient, listModels, runTurn, askOnce, explain, DEFAULT_MODEL } from "./api.js?v=d47a154329";
-import * as voice from "./voice.js?v=d47a154329";
-import { castVoices } from "./cast.js?v=d47a154329";
-import * as gemini from "./gemini.js?v=d47a154329";
-import * as picture from "./picture.js?v=d47a154329";
-import * as imagegen from "./imagegen.js?v=d47a154329";
-import * as sync from "./sync.js?v=d47a154329";
-import * as charx from "./charx.js?v=d47a154329";
-import * as cardsync from "./cardsync.js?v=d47a154329";
-import { gallery, unclear, kinds, wordOf } from "./cardpick.js?v=d47a154329";
-import { dress, bare, tagged, markOf, marksIn, plainReply, pictureList, panelsOf, withoutPanels, playedCard, cleanAround, castOf, sameName, isStatusLabel } from "./cardview.js?v=d47a154329";
+import { buildSystem, directorNote, sheetText, loreNow, pictureNote } from "./prompt.js?v=3b1e79c845";
+import { makeClient, listModels, runTurn, askOnce, explain, DEFAULT_MODEL } from "./api.js?v=3b1e79c845";
+import * as voice from "./voice.js?v=3b1e79c845";
+import { castVoices } from "./cast.js?v=3b1e79c845";
+import * as gemini from "./gemini.js?v=3b1e79c845";
+import * as picture from "./picture.js?v=3b1e79c845";
+import * as imagegen from "./imagegen.js?v=3b1e79c845";
+import * as sync from "./sync.js?v=3b1e79c845";
+import * as charx from "./charx.js?v=3b1e79c845";
+import * as cardsync from "./cardsync.js?v=3b1e79c845";
+import { gallery, unclear, kinds, wordOf } from "./cardpick.js?v=3b1e79c845";
+import { dress, bare, tagged, markOf, marksIn, plainReply, pictureList, panelsOf, withoutPanels, playedCard, cleanAround, castOf, sameName, isStatusLabel } from "./cardview.js?v=3b1e79c845";
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = "barp.settings";
@@ -693,6 +693,8 @@ function renderChat() {
         ? `${name}을 다른 기기에서 받는 중입니다. 다 받으면 나옵니다.`
         : !syncOn()
           ? `이 기기에는 ${name}이 없습니다. 같은 charx 파일을 한 번 불러오면 나옵니다. ${find}`
+          : sync_.noCards.has(s.card.id)
+            ? `이 기기에는 ${name}이 없고, 저장소에 있던 것은 지웠습니다. 같은 charx 파일을 불러오면 다시 나옵니다. ${find}`
           : syncList("nocard").includes(s.card.id)
             ? `${name}을 이 기기에서 지웠습니다. <button type="button" class="link" data-card-take>다시 받기</button> ${find}`
             : `이 기기에는 아직 ${name}이 없습니다. 카드가 있는 기기에서 이 페이지를 열어 두면 넘어오고, 같은 charx 파일을 불러와도 나옵니다. ${find}`;
@@ -1248,6 +1250,7 @@ async function openCardFile(file, note) {
     const { card, had } = await charx.takeCard(file, (text) => (note.textContent = text));
     lacking.delete(card.id);
     syncListSet("nocard", card.id, false);
+    if (syncOn()) syncListSet("cardback", card.id, true);
     note.textContent = `${had ? "이미 있는 카드입니다" : "카드를 불러왔습니다"}: ${card.name}, 그림 ${card.pictures.length}장.${cutNote(card)}`;
     return card;
   } catch (err) {
@@ -2019,7 +2022,8 @@ const syncList = (kind) => {
     return [];
   }
 };
-// "nocard" holds the cards deleted on this device alone, which are not to be brought back to it.
+// "nocard" holds the cards deleted on this device alone, which are not to be brought back to it; "cardback" those opened
+// from a file here, which are wanted in the repository again even where they were taken out of it.
 const syncListSet = (kind, id, on) => localStorage.setItem(`${SYNC_STATE}.${kind}`, JSON.stringify([...syncList(kind).filter((x) => x !== id), ...(on ? [id] : [])]));
 /** A chat brought back from a file is wanted, even where it was deleted before. */
 function syncRevive(id) {
@@ -2028,8 +2032,9 @@ function syncRevive(id) {
   syncListSet("back", id, true);
 }
 
-// `note` is the version of key.bin last seen, `opened` the one this passphrase opened; `cards` whether any card is there.
-const sync_ = { running: null, again: false, timer: 0, last: 0, key: null, keyOf: "", verified: "", conflicts: 0, said: "", note: "", opened: "", cards: false };
+// `note` is the version of key.bin last seen, `opened` the one this passphrase opened; `cards` whether any card is there,
+// `noCards` the marks of cards taken out of the repository, by the card: no device sends those again by itself.
+const sync_ = { running: null, again: false, timer: 0, last: 0, key: null, keyOf: "", verified: "", conflicts: 0, said: "", note: "", opened: "", cards: false, noCards: new Map() };
 const clock = () => new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" });
 function syncSay(text) {
   sync_.said = text;
@@ -2138,6 +2143,14 @@ async function syncOnce() {
   sync_.cards = !!root.get("cards")?.dir;
   const files = root.get("chats")?.dir ? await hub.list("chats") : new Map();
   const dead = root.get("gone")?.dir ? await hub.list("gone") : new Map();
+  sync_.noCards = new Map();
+  for (const [name, mark] of [...dead]) {
+    if (!name.startsWith(NO_CARD)) continue;
+    dead.delete(name);
+    sync_.noCards.set(name.slice(NO_CARD.length), mark);
+  }
+  // As with chats: opened from a file, it is wanted again only against a mark that stands.
+  for (const id of syncList("cardback")) if (!sync_.noCards.has(id)) syncListSet("cardback", id, false);
   const st = syncState();
   const shaOf = (id) => files.get(`${id}.bin`)?.sha || "";
   const inUse = (s) => casting.has(s.id) || (state.busy && state.current === s);
@@ -2328,6 +2341,8 @@ async function syncOnce() {
   prunePictures();
   return count;
 }
+/** What the mark of a card taken out of the repository begins with, in the folder of deleted chats. */
+const NO_CARD = "card-";
 const enc1 = (text) => new TextEncoder().encode(text);
 
 // --- the cards of those chats ------------------------------------------------------
@@ -2420,6 +2435,18 @@ async function cardsOnce(run) {
   for (const id of wanted) {
     if (cards_.failed.has(id)) continue;
     const here = !!(await charx.getCard(id).catch(() => null));
+    if (sync_.noCards.has(id)) {
+      // Taken out of the repository: it stays on the devices that have it, and goes up again only once its file is opened.
+      if (st.whole.includes(id)) {
+        st.whole = st.whole.filter((x) => x !== id);
+        keepCardsState(st);
+      }
+      if (!here || !syncList("cardback").includes(id)) continue;
+      await go();
+      await hub.remove(`gone/${NO_CARD}${id}`, sync_.noCards.get(id).sha);
+      sync_.noCards.delete(id);
+      syncListSet("cardback", id, false);
+    }
     if (here ? sync_.cards && st.whole.includes(id) : !sync_.cards || syncList("nocard").includes(id)) continue;
     await go();
     const step = (word) => (i, all) => {
@@ -2432,7 +2459,11 @@ async function cardsOnce(run) {
     };
     try {
       if (here) {
-        if (await cardsync.sendCard({ hub, key, epoch, id, go, step: step("올리는 중") })) did = "카드 그림 올림";
+        const stay = async () => {
+          await go();
+          if (sync_.noCards.has(id)) throw new sync.SyncError("저장소에서 지운 카드입니다.", "gone");
+        };
+        if (await cardsync.sendCard({ hub, key, epoch, id, go: stay, step: step("올리는 중") })) did = "카드 그림 올림";
         sync_.cards = true;
       } else {
         const begin = (base) => {
@@ -2474,7 +2505,7 @@ async function cardsOnce(run) {
   // The open chat's card may still be on its way up from the other device: looked for again for a while.
   const open = state.current?.card?.id;
   if (!open || charx.cardNow(open)) cards_.looks = 0;
-  else if (document.visibilityState === "visible" && !syncList("nocard").includes(open) && !cards_.failed.has(open) && cards_.looks++ < 15) cards_.timer = setTimeout(syncNow, 60000);
+  else if (document.visibilityState === "visible" && !sync_.noCards.has(open) && !syncList("nocard").includes(open) && !cards_.failed.has(open) && cards_.looks++ < 15) cards_.timer = setTimeout(syncNow, 60000);
 }
 
 document.addEventListener("visibilitychange", () => {
@@ -2558,7 +2589,7 @@ async function syncRekey() {
   // A long listing is cut short, so each folder is emptied until it lists nothing.
   for (const dir of ["chats", "pics", "gone", ...cards]) {
     for (let round = 0; round < 50; round++) {
-      const files = [...(await hub.list(dir))].filter(([, f]) => !f.dir);
+      const files = [...(await hub.list(dir))].filter(([name, f]) => !f.dir && !(dir === "gone" && name.startsWith(NO_CARD)));
       if (!files.length) break;
       for (const [name, f] of files) {
         await hub.remove(`${dir}/${name}`, f.sha);

@@ -3,7 +3,7 @@
 // the feeling a picture's name says and the reply tells of, and where there is none to go by, by the one everyday
 // picture of whoever speaks. What is a place and not a person is told by its name, or by being wider than it is high.
 
-import { plainName } from "./charx.js?v=d47a154329";
+import { plainName } from "./charx.js?v=3b1e79c845";
 
 // [feeling, how pictures of it are named, how a reply tells of it]. The more particular come first.
 const MOODS = [

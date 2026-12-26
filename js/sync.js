@@ -6,6 +6,7 @@
 //   key.bin            a sealed note, by which a wrong passphrase is told at once
 //   chats/<id>.bin     one sealed chat
 //   gone/<id>          a chat that was deleted on some device (an empty marker)
+//   gone/card-<id>     a character card taken out of the repository, not to be sent again (an empty marker)
 //   pics/<id>.bin      one sealed picture of a chat: a portrait, an illustration
 //   cards/<id>/…       a character card a chat was started from, sealed in parts (js/cardsync.js)
 //
