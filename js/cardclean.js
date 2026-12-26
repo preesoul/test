@@ -246,7 +246,7 @@ const allBranches = (text) => String(text).replace(/\{\{\s*(?:#|\/(?!\/)|:)(?:[^
 // --- screens drawn in a message ------------------------------------------------------------
 
 /** Tags some cards put a status window, a plan or a menu in: they go with all that is in them. */
-const BOXES = "status|statuswindow|statusblock|statusbar|state|stats?|info|infobox|infoblock|hud|ui|panel|system|sys|think|thinking|thoughts?|analysis|plan|report|choices?|options?|menu|details|summary|style|script|svg|table|button|select|form|iframe|video|audio|twitter|tweet|sns|상태창|상태|정보|속마음|선택지";
+const BOXES = "status|statuswindow|statusblock|statusbar|state|stats?|info|infobox|infoblock|hud|ui|panel|system|sys|think|thinking|thoughts?|analysis|plan|report|choices?|options?|menu|details|summary|style|script|svg|table|button|select|form|iframe|video|audio|twitter|tweet|sns|pictures|lore|상태창|상태|정보|속마음|선택지";
 const BOX = new RegExp(`<(${BOXES})(?:\\s[^<>]*)?>[\\s\\S]*?</\\1\\s*>`, "gi");
 const HTML = "a|abbr|article|aside|b|big|blockquote|body|br|button|center|code|dd|div|dl|dt|em|figure|figcaption|font|footer|h[1-6]|head|header|hr|html|i|input|label|li|link|main|mark|meta|nav|ol|p|pre|ruby|rp|rt|s|section|small|span|strike|strong|sub|sup|tbody|td|tfoot|th|thead|tr|u|ul|wbr";
 const TAG = new RegExp(`</?(?:${HTML}|${BOXES})(?:\\s[^<>]*)?/?>`, "gi");

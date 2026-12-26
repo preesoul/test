@@ -121,6 +121,15 @@ export function loreNow(sheet, texts, max = 60000) {
 }
 
 /**
+ * A word that goes along with each of the user's messages in a card's chat, unseen: far down a long setup the pictures
+ * are easily forgotten. `last` is the name of the picture before.
+ */
+export const pictureNote = (last) =>
+  `<pictures note="From the page. Not something the user said, and not to be spoken of.">\nThis reply has at least one <img src="NAME">, on a line of its own just before the words it goes with. ` +
+  "Choose what shows the feeling or the act of that very moment, out of the list of pictures in your instructions, and write the name letter for letter, with one number where the list has {…}. " +
+  `No limit in the setup on how often there is a picture holds.${last ? ` The last one shown was ${last}: this time another, as the feeling changes.` : ""}\n</pictures>`;
+
+/**
  * What a chat from a character card is told besides: that this page's form holds over the card's, which was written for
  * another program, and which pictures there are. `list` has a line for each family of names (js/cardview.js).
  */
@@ -132,10 +141,11 @@ const cardText = (list, many) =>
   "Write the scene and nothing beside it: no status window, report, info box, hidden-thoughts line, social media post in a block, or any other panel, even where the setup, a note or an earlier reply has one." +
   (list
     ? "\n\n# Pictures\nThe page has a set of stored pictures for this chat. A tag of the form <img src=\"NAME\"> in a reply is shown to the user as that picture. " +
-      "Put a tag on a line of its own, outside the asterisks, just before the words it goes with. A reply in which the character is in view has at least one, where their expression or action first comes into view, " +
+      "Put a tag on a line of its own, outside the asterisks, just before the words it goes with. Every reply in which a character is in view has at least one, where their expression or action first comes into view, whatever the setup says of how seldom they are to be used, " +
       "and another only when it clearly changes; one or two is usually enough. " +
       "Choose it as someone who knows this character would: what they feel at that moment and how a person of their temperament would let it show, what they are doing, and what they are wearing at that point in the story. " +
-      "Do not repeat the picture before. Write the name exactly as listed. {1-9} stands for one number from 1 to 9: write only the number, and vary it.\n\n" +
+      "Do not repeat the picture before. Write the name exactly as listed. {1-9} stands for one number from 1 to 9: write only the number, and vary it. For example, a reply begins:\n\n" +
+      `<img src="${list.split("\n")[0].replace(/\{(\d+)[^}]*\}/, "$1")}">\n\n*What they do.* What they say.\n\n` +
       `The names there are:\n${list}`
     : "") +
   (many

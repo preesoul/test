@@ -1,16 +1,17 @@
 // The page: sessions, the chat log, the dialogs.
 
-import { buildSystem, directorNote, sheetText, loreNow } from "./prompt.js?v=c41e07a9d2";
-import { makeClient, listModels, runTurn, askOnce, explain, DEFAULT_MODEL } from "./api.js?v=c41e07a9d2";
-import * as voice from "./voice.js?v=c41e07a9d2";
-import { castVoices } from "./cast.js?v=c41e07a9d2";
-import * as gemini from "./gemini.js?v=c41e07a9d2";
-import * as picture from "./picture.js?v=c41e07a9d2";
-import * as imagegen from "./imagegen.js?v=c41e07a9d2";
-import * as sync from "./sync.js?v=c41e07a9d2";
-import * as charx from "./charx.js?v=c41e07a9d2";
-import * as cardsync from "./cardsync.js?v=c41e07a9d2";
-import { dress, bare, plainReply, pictureList, panelsOf, withoutPanels, playedCard, cleanAround, castOf, sameName, isStatusLabel } from "./cardview.js?v=c41e07a9d2";
+import { buildSystem, directorNote, sheetText, loreNow, pictureNote } from "./prompt.js?v=7be20d94f1";
+import { makeClient, listModels, runTurn, askOnce, explain, DEFAULT_MODEL } from "./api.js?v=7be20d94f1";
+import * as voice from "./voice.js?v=7be20d94f1";
+import { castVoices } from "./cast.js?v=7be20d94f1";
+import * as gemini from "./gemini.js?v=7be20d94f1";
+import * as picture from "./picture.js?v=7be20d94f1";
+import * as imagegen from "./imagegen.js?v=7be20d94f1";
+import * as sync from "./sync.js?v=7be20d94f1";
+import * as charx from "./charx.js?v=7be20d94f1";
+import * as cardsync from "./cardsync.js?v=7be20d94f1";
+import { pickPicture } from "./cardpick.js?v=7be20d94f1";
+import { dress, bare, plainReply, pictureList, panelsOf, withoutPanels, playedCard, cleanAround, castOf, sameName, isStatusLabel } from "./cardview.js?v=7be20d94f1";
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = "barp.settings";
@@ -155,8 +156,49 @@ const panelsIn = (s) => s.card.panels || panelsOf(cardOf(s));
 /** A reply with its pictures set apart: {text, frags}. As it is, where the chat has no card. */
 const dressed = (s, texts, more = {}) => {
   const text = texts.join("\n\n");
-  return s.card ? dress(cardOf(s), text, { panels: panelsIn(s), ...more }) : { text, frags: [] };
+  return s.card ? dress(cardOf(s), text, { panels: panelsIn(s), about: { names: s.names || [], who: s.names?.length > 1 ? "" : s.leadName, setup: s.scenario || "" }, ...more }) : { text, frags: [] };
 };
+/** The number of the last picture shown in a chat before message `end`, or -1. */
+function lastPicture(s, end = s.messages.length) {
+  for (let i = end - 1; i >= 0; i--) {
+    const m = s.messages[i];
+    if (m.role !== "assistant" || !Array.isArray(m.content)) continue;
+    const { frags } = dressed(s, m.content.filter((b) => b.type === "text").map((b) => b.text), { seed: i });
+    const shown = frags.findLast(Boolean);
+    if (shown) return shown.n;
+  }
+  return -1;
+}
+/** Sees to it that a reply that has just come has a picture: where it names none the card has, one is written into it. */
+function seeToPicture(s, at) {
+  const card = cardOf(s);
+  const blocks = s.messages[at]?.role === "assistant" && Array.isArray(s.messages[at].content) ? s.messages[at].content.filter((b) => b.type === "text" && b.text.trim()) : [];
+  if (!card?.pictures.length || !blocks.length) return;
+  const { text, frags } = dressed(s, blocks.map((b) => b.text), { seed: at });
+  if (frags.some(Boolean)) return;
+  const last = lastPicture(s, at);
+  // The first of those who speak whose picture can be told.
+  for (const [i, p] of speakerParts(s, text).entries()) {
+    const n = pickPicture(card, { text: p.text, last, who: p.who.name, names: s.names || [], setup: [s.scenario, ...(s.sheet?.lore || []).map((e) => `${e.title}\n${e.text}`)].join("\n"), seed: at });
+    if (n < 0) continue;
+    const tag = `<img src="${String(card.pictures[n]).replace(/\.(?:webp|png|jpe?g|gif|avif)$/i, "")}">\n\n`;
+    // Before the paragraph that opens with their name, or before everything when they are the first.
+    for (const b of i ? blocks : []) {
+      const paras = b.text.split(/(\n{2,})/);
+      const k = paras.findIndex((x) => {
+        const m = SPEAKER.exec(x.trim());
+        return m && speakerOf(s, m[1].trim())?.name === p.who.name;
+      });
+      if (k < 0) continue;
+      paras[k] = tag + paras[k].trimStart();
+      b.text = paras.join("");
+      return;
+    }
+    if (i) continue;
+    blocks[0].text = tag + blocks[0].text;
+    return;
+  }
+}
 /** A reply's words alone, for what draws it or reads it. */
 const wordsOf = (s, texts) => (s.card ? bare(dressed(s, texts).text) : texts.join("\n\n"));
 /** The chat so far as the model is sent it: a card chat's replies without the card's blocks and in this page's form, so that it goes on in it. */
@@ -659,7 +701,9 @@ async function send(text) {
   const heard = s.messages.slice(-(s.card?.scan || LORE_DEPTH)).map((m) => (typeof m.content === "string" ? m.content : m.content.filter((b) => b.type === "text").map((b) => b.text).join("\n")));
   const lore = loreNow(s.sheet, heard);
   const last = s.messages[began - 1];
-  const sent = lore && typeof last?.content === "string" ? [...history.slice(0, -1), { ...last, content: `${last.content}\n\n${lore}` }] : history;
+  const drawn = s.card?.list ? lastPicture(s) : -1;
+  const beside = [lore, s.card?.list ? pictureNote(drawn >= 0 ? cardOf(s).pictures[drawn].replace(/\.(?:webp|png|jpe?g|gif|avif)$/i, "") : "") : ""].filter(Boolean).join("\n\n");
+  const sent = beside && typeof last?.content === "string" ? [...history.slice(0, -1), { ...last, content: `${last.content}\n\n${beside}` }] : history;
 
   try {
     const viaGemini = chatGemini();
@@ -690,6 +734,7 @@ async function send(text) {
       },
     });
     if (sent !== s.messages) s.messages.push(...sent.slice(began));
+    if (s.card) seeToPicture(s, s.messages.length - 1);
     (s.usage ??= {})[s.messages.length - 1] = { ...result.usage, note: result.note, model: result.model };
     s.updated = Date.now();
     await saveSession(s);

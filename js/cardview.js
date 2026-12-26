@@ -2,8 +2,9 @@
 // and shown in it, and everything else a card adds for RisuAI's screen (status windows, made-up web pages) is
 // taken out, so that a chat from a card reads, sounds and looks as any other chat here does, with pictures.
 
-import { plainName, setupOf } from "./charx.js?v=c41e07a9d2";
-import { scrub, plainWords, cleanText, cleanLore, peopleIn, sameName, isStatusLabel } from "./cardclean.js?v=c41e07a9d2";
+import { plainName, setupOf } from "./charx.js?v=7be20d94f1";
+import { pickPicture } from "./cardpick.js?v=7be20d94f1";
+import { scrub, plainWords, cleanText, cleanLore, peopleIn, sameName, isStatusLabel } from "./cardclean.js?v=7be20d94f1";
 
 // --- finding a picture by the name a reply gives it ---------------------------------
 
@@ -70,7 +71,7 @@ export function findPicture(card, name, seed = 0) {
   const asked = squash(name);
   if (!asked) return null;
   const same = index.names.get(asked);
-  if (same) return { n: same[seed % same.length], exact: true };
+  if (same) return { n: same[seed % same.length], exact: true, sure: true };
   const key = `${name}\n${seed}`;
   if (!index.found.has(key)) index.found.set(key, near(index, plainName(name).trim(), asked, seed));
   return index.found.get(key);
@@ -81,7 +82,7 @@ function near(index, name, asked, seed) {
   const number = m && m[1] ? Number(m[3]) : 0;
   const pick = (family) => ({ n: member(family, number, seed), exact: false });
   const own = index.byStem.get(squash(stem));
-  if (own) return pick(own);
+  if (own) return { ...pick(own), sure: true };
   const { head, last } = halves(stem);
   const kin = head ? index.families.filter((f) => f.head === head) : [];
   if (kin.length) {
@@ -90,7 +91,7 @@ function near(index, name, asked, seed) {
     // A slip of the pen: one letter in four at most.
     const slip = Math.floor(last.length / 4);
     const close = kin.map((f) => ({ f, d: distance(f.last, last) })).sort((a, b) => a.d - b.d)[0];
-    if (close.d <= slip) return pick(close.f);
+    if (close.d <= slip) return { ...pick(close.f), sure: true };
     if (plain) return pick(plain);
   }
   // RisuAI's own rule: the nearest of all names, up to four letters apart. Not for short names, where four letters are everything.
@@ -377,11 +378,34 @@ function fillMatch(out, whole, groups, named) {
 /** What a card's reply says, in this page's form and without the card's own blocks. Picture tags are left as written. */
 export const plainReply = (text, panels, live = false) => pageForm(scrub(withoutBlocks(String(text ?? "").replace(/<!--[\s\S]*?-->/g, ""), panels || [], live), live).replace(/\n[ \t]*(?:-{3,}|_{3,}|\*{3,})[ \t]*(?=\n|$)/g, "\n").replace(/\n{3,}/g, "\n\n").trimEnd());
 
+/** Pictures named in some other way than by the page's tag, put into it: ![](NAME), <image src=NAME>, [NAME], or a line that is a name. */
+function retag(card, text) {
+  const tag = (name) => `<img src="${name.trim()}">`;
+  // Whether the card has a picture of this very name, its number aside.
+  const has = (name) => {
+    const m = NUMBERED.exec(plainName(name).trim());
+    const { names, byStem } = indexOf(card);
+    return names.has(squash(name)) || (!!m?.[1] && squash(name).length > 3 && byStem.has(squash(m[1])));
+  };
+  let t = text
+    .replace(/<img\b[^<>]*>/gi, (m) => m.replace(/\\(["'])/g, "$1"))
+    .replace(/<(?:image|picture)\b[^<>]*?\b(?:src|name)\s*=\s*["']?([^"'<>]+)["']?[^<>]*>(?:\s*<\/(?:image|picture)>)?/gi, (m, name) => tag(name))
+    .replace(/<img\b(?![^<>]*\bsrc\s*=)[^<>]*?\b(?:alt|name|title)\s*=\s*["']([^"'<>]+)["'][^<>]*>/gi, (m, name) => tag(name))
+    .replace(/!\[([^\]\n]*)\]\(([^)\n]*)\)/g, (m, alt, name) => tag(name.trim() || alt));
+  if (card?.pictures?.length) {
+    t = t
+      .replace(/(?<!["=\w])[[(<{]{1,2}\s*(?:(?:이미지|그림|삽화|에셋|image|img|picture|asset|emotion)\s*[:=：|]\s*)?["']?([^\]()<>{}"'\n|]{2,120}?)["']?\s*[\])>}]{1,2}/gi, (m, name) => (has(name) ? tag(name) : m))
+      .replace(/^[ \t*`"']*([^\s<>*`"'][^<>*`"'\n]{1,119}?)[ \t*`"']*$/gm, (m, name) => (/[._\-\d]/.test(name) && has(name) ? tag(name) : m));
+  }
+  // Wrapped in marks of its own.
+  return t.replace(/[`*_]{1,3}\s*(<img\b[^<>]*>)\s*[`*_]{1,3}/gi, "$1");
+}
+
 /**
  * A reply as it is drawn: {text, frags}. In the text each picture is one mark, on a paragraph of its own; `frags` says
  * which: {n, name, asked, exact}, or null for one that is not to be had. `card` is null where the card is not on this device.
  */
-export function dress(card, text, { panels = [], live = false, seed = 0 } = {}) {
+export function dress(card, text, { panels = [], live = false, seed = 0, about = null } = {}) {
   const frags = [];
   const mark = (frag) => `${OPEN}${frags.push(frag) - 1}${SHUT}`;
   let t = String(text ?? "").replace(/[\uE000\uE001]/g, "");
@@ -402,10 +426,17 @@ export function dress(card, text, { panels = [], live = false, seed = 0 } = {}) 
     }
   }
   t = t.replace(/<img\s*[=:]\s*["'“]?([^"'“”<>]+)["'”]?\s*\/?>/gi, (m, name) => `<img src="${name.trim()}">`);
+  t = retag(card, t);
   t = plainReply(t.replace(MACRO_IMG, (m, name) => `<img src="${name.trim().replace(/["<>]/g, "")}">`), panels, live);
+  const words = t.replace(IMG, " ");
   t = t.replace(IMG, (m, a, b, c, d) => {
     const asked = (a ?? b ?? c ?? d ?? "").trim();
-    const hit = findPicture(card, asked, seed);
+    let hit = findPicture(card, asked, seed);
+    // A name the card has nothing like, or an expression it lacks: the nearest feeling.
+    if (card && about && !hit?.sure) {
+      const n = pickPicture(card, { ...about, asked, text: words, seed });
+      if (n >= 0) hit = { n, exact: false };
+    }
     return mark(hit ? { n: hit.n, name: plainName(card.pictures[hit.n]), asked, exact: hit.exact } : null);
   });
   return { text: settle(t), frags };
