@@ -124,7 +124,7 @@ export function loreNow(sheet, texts, max = 60000) {
  * What a chat from a character card is told besides: that this page's form holds over the card's, which was written for
  * another program, and which pictures there are. `list` has a line for each family of names (js/cardview.js).
  */
-const cardText = (list) =>
+const cardText = (list, many) =>
   "# How this chat is written\nThe setup came from a character card made for another program. Its character, its world and its story hold; its rules of form do not, where they differ from these. Commands, counters, scores and variables it speaks of belong to that program and are not used here. " +
   "Spoken words stand as plain text, with no quotation marks. Everything that is not spoken aloud (actions, narration, description, thoughts) goes between *asterisks*, each paragraph of it opened and closed on its own. " +
   "The page tells speech from narration by the asterisks alone and gives the speech to a voice, so narration is never left outside them and speech never put inside. " +
@@ -137,6 +137,11 @@ const cardText = (list) =>
       "Choose it as someone who knows this character would: what they feel at that moment and how a person of their temperament would let it show, what they are doing, and what they are wearing at that point in the story. " +
       "Do not repeat the picture before. Write the name exactly as listed. {1-9} stands for one number from 1 to 9: write only the number, and vary it.\n\n" +
       `The names there are:\n${list}`
+    : "") +
+  (many
+    ? "\n\n# The people here\nThere are several characters. In a reply only those who are in the scene and have something to say or do appear, not everyone in turn, and each keeps their own voice, knowledge and aims; they talk to one another as well as to the user's character. " +
+      "Each paragraph of speech opens with the name of the one who speaks, as listed below, and nobody speaks in a paragraph of another." +
+      (list ? " A picture shows the one whose name is in its own name: put it just before that person's lines, and only a picture of someone who is there." : "")
     : "");
 
 /**
@@ -152,7 +157,7 @@ export function buildSystem(setup, { names = [], length = "normal", tone = "stan
       "(the premise describes this cast; it does not make an adult of a character who is written as a child).",
     `# The setup\n${String(setup ?? "").trim()}`,
     ...(notes ? [notes] : []),
-    ...(card ? [cardText(card.pictures)] : []),
+    ...(card ? [cardText(card.pictures, cast.length > 1)] : []),
     [
       "# Writing the chat",
       "Write in the language of the setup and of the user's messages. You write the characters of the setup other than the user's own, and anyone else the scene needs; " +

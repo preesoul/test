@@ -1,16 +1,16 @@
 // The page: sessions, the chat log, the dialogs.
 
-import { buildSystem, directorNote, sheetText, loreNow } from "./prompt.js?v=5ffdcd8dba";
-import { makeClient, listModels, runTurn, askOnce, explain, DEFAULT_MODEL } from "./api.js?v=5ffdcd8dba";
-import * as voice from "./voice.js?v=5ffdcd8dba";
-import { castVoices } from "./cast.js?v=5ffdcd8dba";
-import * as gemini from "./gemini.js?v=5ffdcd8dba";
-import * as picture from "./picture.js?v=5ffdcd8dba";
-import * as imagegen from "./imagegen.js?v=5ffdcd8dba";
-import * as sync from "./sync.js?v=5ffdcd8dba";
-import * as charx from "./charx.js?v=5ffdcd8dba";
-import * as cardsync from "./cardsync.js?v=5ffdcd8dba";
-import { dress, bare, plainReply, pictureList, panelsOf, withoutPanels, playedCard, cleanAround } from "./cardview.js?v=5ffdcd8dba";
+import { buildSystem, directorNote, sheetText, loreNow } from "./prompt.js?v=b9b7e35f5c";
+import { makeClient, listModels, runTurn, askOnce, explain, DEFAULT_MODEL } from "./api.js?v=b9b7e35f5c";
+import * as voice from "./voice.js?v=b9b7e35f5c";
+import { castVoices } from "./cast.js?v=b9b7e35f5c";
+import * as gemini from "./gemini.js?v=b9b7e35f5c";
+import * as picture from "./picture.js?v=b9b7e35f5c";
+import * as imagegen from "./imagegen.js?v=b9b7e35f5c";
+import * as sync from "./sync.js?v=b9b7e35f5c";
+import * as charx from "./charx.js?v=b9b7e35f5c";
+import * as cardsync from "./cardsync.js?v=b9b7e35f5c";
+import { dress, bare, plainReply, pictureList, panelsOf, withoutPanels, playedCard, cleanAround, castOf, sameName, isStatusLabel } from "./cardview.js?v=b9b7e35f5c";
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = "barp.settings";
@@ -246,6 +246,23 @@ async function bringUp(s) {
   const picked = Object.keys(s.cast?.avoided || {}).length;
   if (!voiced && !picked && (!s.cast || (!state.settings.freeVoiceLanguage && s.cast.language !== spokenIn(s))) && voiceOn() && state.settings.freeCast !== false && state.settings.apiKey) cast(s);
 }
+/** Whether the chat opens with the card's own first line. */
+const hasGreeting = (s) => !!s?.card?.greeted && s.messages[1]?.role === "assistant" && typeof s.messages[0].content === "string" && s.messages[0].content.startsWith("(장면 시작.");
+/** Takes the card's first line out of a chat. What is kept by a message's place moves up with it. */
+async function dropGreeting(s) {
+  if (state.busy || casting.has(s.id) || !hasGreeting(s)) return;
+  s.messages.splice(0, 2);
+  for (const key of ["usage", "notes", "shots"]) {
+    if (s[key]) s[key] = Object.fromEntries(Object.entries(s[key]).filter(([at]) => Number(at) >= 2).map(([at, x]) => [Number(at) - 2, x]));
+  }
+  if (Number.isInteger(s.revise)) s.revise = Math.max(0, s.revise - 2);
+  if (!s.messages.length) delete s.revise;
+  s.card.greeted = false;
+  s.updated = Date.now();
+  voice.stopVoice();
+  await saveSession(s);
+  if (state.current === s) renderChat();
+}
 /** Whether nothing has been said yet but the card's own first line, which is not the model's to write again. */
 const atGreeting = (s) => !!s?.card?.greeted && s.messages.length === 2 && s.messages[1].role === "assistant";
 
@@ -359,7 +376,14 @@ const SPEAKER = /^([^\s:：*(\[][^:：\n*]{0,25}?)\s*[:：]\s+(?=\S)/;
 function speakerOf(s, label) {
   const said = label.normalize("NFC").toLowerCase();
   const name = (s.names || []).find((n) => n.toLowerCase() === said);
-  return name ? { key: `name:${name}`, name } : null;
+  if (name) return { key: `name:${name}`, name };
+  if (!s.card) return null;
+  // In a card's chat a listed person may be called by a part of their name, and people who are not listed come up too:
+  // they speak under their own name.
+  const near = (s.names || []).filter((n) => sameName(n, label));
+  if (near.length === 1) return { key: `name:${near[0]}`, name: near[0] };
+  const other = label.normalize("NFC");
+  return other.length <= 14 && !isStatusLabel(other) && /^[\p{L}\p{N}][\p{L}\p{N} ·'-]*$/u.test(other) && other.split(/\s+/).length <= 3 && !/[가-힣](?:다|요|며|고|면)$/.test(other) ? { key: `name:${other}`, name: other } : null;
 }
 
 /**
@@ -511,7 +535,10 @@ function renderChat() {
     log.append(el);
   }
   const drawable = !!imagegen.imageKey(state.settings);
-  for (const t of turns(s)) {
+  const greeting = hasGreeting(s);
+  for (const [n, t] of turns(s).entries()) {
+    // The word that the scene begins is for the model.
+    if (greeting && !n) continue;
     const el = document.createElement("div");
     el.className = `msg ${t.kind}`;
     if (t.kind === "bot") {
@@ -522,7 +549,7 @@ function renderChat() {
       const draw = drawable ? `<button type="button" class="draw" data-draw="${t.end}" title="이 답의 장면을 그림으로 만듭니다">🖼</button>` : "";
       const il = illus.get(s.messages[t.end]);
       const drawing = il?.state === "drawing" ? `<div class="status">삽화 그리는 중…</div>` : il?.state === "failed" ? `<div class="warn">삽화를 그리지 못했습니다: ${escapeHtml(il.text)}</div>` : "";
-      el.innerHTML = botHtml(s, t.texts, pics + drawing + warn + usageLine(u) + draw, t.thoughts, true, t.end);
+      el.innerHTML = botHtml(s, t.texts, pics + drawing + warn + usageLine(u) + draw + (greeting && n === 1 && !state.busy ? `<div class="usage"><button type="button" class="link" data-first-drop>첫 메시지 지우기</button></div>` : ""), t.thoughts, true, t.end);
     } else {
       el.innerHTML = format(t.text);
     }
@@ -723,6 +750,11 @@ function drawCastState() {
   if ($("dlg-voices").open) drawVoices();
 }
 
+/** Of a card about several, the entries of lore that are about one of them. */
+const peopleLore = (s) =>
+  s.names?.length > 1
+    ? (s.sheet?.lore || []).filter((e) => !e.off && s.names.some((n) => sameName(n, e.title || "") || e.text.slice(0, 200).includes(n))).map((e) => `\n\n### ${e.title}\n${e.text}`).join("").slice(0, 30000)
+    : "";
 /**
  * Finds voices for a chat's characters from its setup, or for `only` one of them
  * (with `hint`, what the user asked for). Resolves when done, whatever came of it.
@@ -734,7 +766,7 @@ function cast(s, { only = "", hint = "" } = {}) {
   const others = Object.entries(s.voices || {}).filter(([name, v]) => name !== only && v?.id);
   const avoided = only ? [...new Set([...(s.cast?.avoided?.[only] || []), ...(s.voices?.[only]?.id ? [s.voices[only].id] : [])])] : [];
   entry.done = castVoices(state.settings, {
-    setup: s.card ? characterOf(s) : fullSetup(s),
+    setup: s.card ? characterOf(s) + peopleLore(s) : fullSetup(s),
     names: only ? [only] : castNames(s),
     language: state.settings.freeVoiceLanguage || (s.card ? spokenIn(s) : only ? s.cast?.language || "" : ""),
     hints: only && hint ? { [only]: hint } : {},
@@ -1025,11 +1057,12 @@ function pickCard(card) {
   const words = [card.description, card.personality, card.scenario, card.examples, card.system, card.depth, card.after, ...card.greetings, ...card.lore.map((e) => e.text)].join("\n");
   $("new-user-row").hidden = !/\{\{\s*user\s*\}\}|<user>/i.test(words);
   newCard.filled = $("new-scene").value = cardSetup(card);
-  $("new-names").value = cleanName((card.nickname || card.name).replace(/[,，、]/g, " "));
-  const { greetings } = playedCard(card, cardWho(card));
-  $("new-greet-row").hidden = greetings.length < 2;
-  $("new-greet").innerHTML = greetings.map((g, i) => `<option value="${i}">${i ? `다른 첫 대사 ${i}` : "카드의 첫 대사로 시작"}</option>`).join("") + `<option value="">쓰지 않음</option>`;
-  $("new-greet").value = greetings.length ? "0" : "";
+  const played = playedCard(card, cardWho(card));
+  $("new-names").value = readNames(castOf(card, played, cardWho(card)).map((n) => n.replace(/[,，、]/g, " ")).join(",")).join(", ");
+  // The card's first line is there to be picked, and does not come up by itself.
+  $("new-greet-row").hidden = !played.greetings.length;
+  $("new-greet").innerHTML = `<option value="">쓰지 않음</option>` + played.greetings.map((g, i) => `<option value="${i}">${i ? `다른 첫 메시지 ${i}` : "카드의 첫 메시지로 시작"}</option>`).join("");
+  $("new-greet").value = "";
   drawGreet();
   $("new-card-more").hidden = $("new-user-row").hidden && $("new-greet-row").hidden;
   $("new-create").disabled = false;
@@ -1087,7 +1120,8 @@ async function createSession() {
   if (card) state.settings.cardUser = $("new-user").value.trim();
   else state.settings.lastFree = setup;
   saveSettings();
-  const portrait = card ? await cardFace(card) : "";
+  // The icon is of the one the card is named after; of a card about several it may be of anyone.
+  const portrait = card && (names.length < 2 || sameName(names[0], who.char)) ? await cardFace(card) : "";
   const s = {
     id: crypto.randomUUID(),
     mode: "free",
@@ -2793,6 +2827,10 @@ $("log").addEventListener("click", async (e) => {
     $("shot-remove").hidden = true;
     $("shot-img").src = own.src;
     return $("dlg-shot").showModal();
+  }
+  if (e.target.closest("[data-first-drop]")) {
+    if (confirm("카드의 첫 메시지를 이 대화에서 지울까요? 그 뒤에 나눈 대화는 그대로 남습니다.")) await dropGreeting(s);
+    return;
   }
   if (e.target.closest("[data-card-find]")) return $("card-file").click();
   if (e.target.closest("[data-card-take]")) {

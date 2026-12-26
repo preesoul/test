@@ -2,8 +2,8 @@
 // and shown in it, and everything else a card adds for RisuAI's screen (status windows, made-up web pages) is
 // taken out, so that a chat from a card reads, sounds and looks as any other chat here does, with pictures.
 
-import { plainName, setupOf } from "./charx.js?v=5ffdcd8dba";
-import { scrub, plainWords, cleanText, cleanLore } from "./cardclean.js?v=5ffdcd8dba";
+import { plainName, setupOf } from "./charx.js?v=b9b7e35f5c";
+import { scrub, plainWords, cleanText, cleanLore, peopleIn, sameName, isStatusLabel } from "./cardclean.js?v=b9b7e35f5c";
 
 // --- finding a picture by the name a reply gives it ---------------------------------
 
@@ -266,6 +266,21 @@ export function playedCard(card, who, whole = false) {
   const firsts = card.greetings.map((g) => plainReply(fill(g), panels));
   return { setup: setupOf(words) || card.name, lore, firsts, greetings: firsts.filter((g) => /\p{L}/u.test(g)), panels, cut };
 }
+
+/**
+ * The characters of a card as a chat lists them. A card about one person is that person's; one about several, or about
+ * a place with people in it, has each of them by name, the one the card is named after first.
+ */
+export function castOf(card, played, who) {
+  const people = peopleIn([{ text: played.setup }, ...played.lore.filter((e) => e && !e.off)], who.user);
+  if (people.length < 2) return [who.char];
+  const own = people.find((n) => sameName(n, who.char));
+  if (own) return [own, ...people.filter((n) => n !== own)];
+  // Named in its own text over and over: somebody the card describes without a profile, not the title of a world.
+  const told = [played.setup, ...played.greetings].join("\n").split(who.char).length - 1;
+  return told > 2 ? [who.char, ...people] : people;
+}
+export { sameName, isStatusLabel };
 
 /** A setup the user has rewritten, without the orders and screens in the parts `own` knows for the card's. */
 export function cleanAround(card, text, who, own) {

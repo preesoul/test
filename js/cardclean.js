@@ -255,6 +255,8 @@ const STATUS_WORD =
   "날짜|시간|시각|일시|장소|위치|현재 ?위치|날씨|계절|호감도|애정도|친밀도|신뢰도|흥분도|기분|감정|상태|복장|의상|옷차림|자세|속마음|속생각|생각|체력|마력|정신력|소지금|소지품|레벨|경험치|관계|행동|챕터|이벤트|추천|" +
   "date|time|day|location|place|weather|affection|affinity|favou?r(?:ability)?|trust|arousal|mood|emotion|status|state|condition|outfit|clothes|clothing|attire|pose|posture|position|inner thoughts?|hidden thinking|thoughts?|hp|mp|sp|stamina|money|gold|inventory|items?|level|lv|exp|relationship|chapter|event|today's event|recomm?e(?:n)?d";
 const STATUS_LINE = new RegExp(`^[^\\p{L}\\p{N}\\n]*(?:[^\\s:：|]{1,20}(?:'s|의) )?(?:${STATUS_WORD})[^\\p{L}\\p{N}\\n:：]{0,8}[:：]`, "iu");
+/** Whether a word before a colon is one of a status window's, and nobody's name. */
+export const isStatusLabel = (label) => STATUS_LINE.test(`${label}:`);
 const PIPED = /^[^|\n]*[:：][^|\n]*\|[^|\n]*[:：][^\n]*$/;
 
 /** A message without its {{macros}}, but for those that name a picture. */
@@ -484,4 +486,49 @@ export function cleanLore(entry, { heads = [], names = [], who = {}, vars = NONE
   if (!text || !/[\p{L}]/u.test(text)) return null;
   // One that says nothing at the start of a chat is kept switched off, for the user to see.
   return { ...entry, title: plainWords(entry.title, env), text, ...(whole ? {} : { off: true }) };
+}
+
+// --- who is in a card -------------------------------------------------------------------------
+
+const NAME_LINE = /^[\s\-*•·#>[(【]*(?:이름|본명|성명|(?:full |character )?name)\**\s*[:：]\s*\**\s*([^\n|;]+)/i;
+const PERSON = /^[\s\-*•·#>[(【]*(나이|연령|성별|성격|외모|외형|키|신장|직업|말투|체형|종족|age|gender|sex|personality|appearance|height|occupation|hair|eyes?|speech|race)\**(?:\s*\([^)\n]*\))?\s*[:：]/i;
+const NOT_NAMES = /^(?:캐릭터|등장 ?인물|인물|주인공|주요 ?인물|프로필|기본 ?정보|정보|외모|성격|설정|개요|세계관|유저|사용자|npc|characters?|profiles?|basic info(?:rmation)?|info(?:rmation)?|overview|details?|user|appearance|personality|main|supporting)(?:\s*\d+)?$/i;
+/** A name as a chat lists it, out of what a card writes there: "**이도현** (Lee Dohyun), 27" is "이도현". "" for what is no name. */
+function nameIn(raw) {
+  let t = String(raw).replace(/<[^>]*>/g, "").replace(/[(（[【].*$/s, "").replace(/[*_#"'“”`~<>\]】]/g, "").split(/[,，/|;:：]|\s[-–—]\s/)[0].trim();
+  const own = /[가-힣]+(?:[ ·][가-힣]+){0,2}/.exec(t);
+  if (own && /[A-Za-z]/.test(t)) t = own[0];
+  return t && t.length <= 20 && t.split(/\s+/).length <= 3 && /^[\p{L}][\p{L}\p{N} .·'-]*$/u.test(t) && !NOT_NAMES.test(t) ? t : "";
+}
+/** Whether two names are one person's: "유즈키" and "사토 유즈키", "서윤" and "한서윤". */
+export function sameName(a, b) {
+  const [x, y] = [a, b].map((n) => n.normalize("NFC").toLowerCase().replace(/[\s·.]/g, ""));
+  if (x === y) return true;
+  const [short, long] = x.length < y.length ? [x, y] : [y, x];
+  if (short.length < 2) return false;
+  // Hangul names join their parts, others are matched by whole words.
+  return /[가-힣]/.test(short) ? long.endsWith(short) || (/\s/.test(a.length > b.length ? a : b) && long.startsWith(short)) : (a.length > b.length ? a : b).toLowerCase().split(/[\s·.]+/).includes((a.length > b.length ? b : a).toLowerCase());
+}
+/** The people a card describes, by the profiles in its texts ([{title, text}]): those with a name line, or a heading over age, looks and the like. */
+export function peopleIn(texts, user = "") {
+  const found = [];
+  const add = (raw) => {
+    const name = nameIn(raw);
+    if (!name || (user && sameName(name, user))) return;
+    const at = found.findIndex((n) => sameName(n, name));
+    if (at < 0) found.push(name);
+    else if (name.length > found[at].length) found[at] = name;
+  };
+  for (const { title = "", text = "" } of texts) {
+    let head = title;
+    for (const s of sections(text)) {
+      if (s.head && /[\p{L}]/u.test(s.head)) head = s.head;
+      const lines = s.paras.join("\n").split("\n");
+      const named = lines.map((x) => NAME_LINE.exec(x)?.[1]).filter(Boolean);
+      for (const m of `${s.head}\n${lines.join("\n")}`.matchAll(/\bcharacter\s*\(\s*"([^"]+)"/gi)) named.push(m[1]);
+      if (named.length) named.forEach(add);
+      else if (new Set(lines.map((x) => PERSON.exec(x)?.[1].toLowerCase()).filter(Boolean)).size > 1) add(head.replace(/^\s*#+\s*/, "").replace(/^[\s\d.■▶◆●□◇※[【<〈《]+/, "").replace(/[\]】>〉》]+\s*:?\s*$/, ""));
+    }
+  }
+  return found;
 }
