@@ -28,15 +28,9 @@ const FIELD = (() => {
   }
   /* 전장 전체를 작게: 아래가 우리 쪽 */
   function thumb(i, w) {
-    const h = Math.round(w * 180 / 110), d = Math.min(3, devicePixelRatio || 1), c = document.createElement('canvas'), g = c.getContext('2d'); c.width = w * d; c.height = h * d; c.style.width = w + 'px'; c.style.height = h + 'px'; g.scale(d, d);
-    const k = w / 110; g.fillStyle = '#d9c190'; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(232,80,60,.2)'; g.fillRect(0, 9 * k, w, 60 * k); g.fillStyle = 'rgba(255,208,84,.42)'; g.fillRect(0, 111 * k, w, 60 * k);
+    const { W, H, y0, y1 } = MAP, h = Math.round(w * H / W), d = Math.min(3, devicePixelRatio || 1), c = document.createElement('canvas'), g = c.getContext('2d'); c.width = w * d; c.height = h * d; c.style.width = w + 'px'; c.style.height = h + 'px'; g.scale(d, d);
+    const k = w / W; g.fillStyle = '#d9c190'; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(232,80,60,.2)'; g.fillRect(0, (H - y1) * k, w, (y1 - y0) * k); g.fillStyle = 'rgba(255,208,84,.42)'; g.fillRect(0, y0 * k, w, (y1 - y0) * k);
     paint(g, FIELDS[i], x => x * k, y => y * k, k, k); return c;
   }
-  /* 배치판 뒤에 까는 그림: 배치하는 네 줄(판의 세로 110.5에서 170.5)만. */
-  function deck(i, el, y0 = 110.5, len = 60) { // y0 부터 len 만큼
-    const r = el.getBoundingClientRect(), d = Math.min(3, devicePixelRatio || 1), c = document.createElement('canvas'), g = c.getContext('2d'); c.width = Math.round(r.width * d); c.height = Math.round(r.height * d); c.className = 'deck'; g.scale(d, d);
-    const kx = r.width / 110, ky = r.height / len; paint(g, FIELDS[i], x => x * kx, y => (y - y0) * ky, kx, ky); el.prepend(c);
-  }
-  const at = (i, cell) => { const x = 11 + cell % COLS * 22, y = 118 + ((cell / COLS) | 0) * 15; const p = FIELDS[i].p.find(p => p.k === 'ruin' && Math.abs(p.x - x) < 3 && Math.abs(p.y - y) < 3); return !!p; };
-  return { paint, thumb, deck, at };
+  return { paint, thumb };
 })();

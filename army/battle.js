@@ -4,21 +4,34 @@ const BATTLE = (() => {
   const BOOM = { mortar: '#ffb347', tank: '#ffd27a', pyro: '#ff7a33', acid: '#c3e04f', spore: '#d7c65a', root: '#9c7448', colos: '#9ff0ee', drone: '#ff9a3d', heli: '#ffd27a', grav: '#8d78ff', puff: '#fff1b0', bramble: '#8fae4a' };
   function lookOf(a, q, lead) { const base = { main: LOOK.colors[a.pm] || null, accent: LOOK.colors[a.pa] || null }; if (!lead || !q.look) return base; const l = q.look; return { main: LOOK.colors[l.m] || base.main, accent: LOOK.colors[l.a] || base.accent, head: l.h, back: l.b, face: l.f }; }
   const nameOf = q => q.nm || (q.tier ? TIERS[q.tier].name + ' ' : '') + UNITS[q.u].name;
-  /* arms: 계산용 순서의 두 아미. me: 내 아미가 몇 번째인가. 내가 위쪽이면 화면을 뒤집는다. */
-  function start(root, arms, me, seed, field, done) {
-    const S = SIM.create(arms, seed, true, field), cv = document.createElement('canvas'), g = cv.getContext('2d'); let k = 1, dpr = 1, raf = 0, dead = false;
+  /* 땅 그림 한 장: 배치 화면과 전투 화면이 같이 쓴다. s: 판 1칸의 화소 수 */
+  function ground(field, s) {
+    const c = document.createElement('canvas'); c.width = Math.round(W * s); c.height = Math.round(H * s); const q = c.getContext('2d'); q.scale(s, s); q.fillStyle = '#d9c190'; q.fillRect(0, 0, W, H);
+    const R = SIM.rng(field * 77 + 5); for (let i = 0; i < 60; i++) { q.fillStyle = ['#e4d0a2', '#cfb681', '#d2ba87'][i % 3]; q.beginPath(); q.ellipse(R() * W, R() * H, 3 + R() * 14, 2 + R() * 7, 0, 0, 7); q.fill(); }
+    for (let i = 0; i < 28; i++) { const x = R() * W, y = R() * H, z = .8 + R() * 1.6; q.fillStyle = '#a98f62'; q.beginPath(); q.ellipse(x + z * .3, y + z * .3, z * 1.1, z * .7, 0, 0, 7); q.fill(); q.fillStyle = '#c4ab7d'; q.beginPath(); q.ellipse(x, y, z, z * .7, 0, 0, 7); q.fill(); }
+    q.strokeStyle = 'rgba(80,52,30,.22)'; q.lineWidth = .5; q.setLineDash([2.5, 2.5]); q.beginPath(); q.moveTo(0, H / 2); q.lineTo(W, H / 2); q.stroke(); q.setLineDash([]);
+    q.setTransform(1, 0, 0, 1, 0, 0); FIELD.paint(q, FIELDS[field], x => x * s, y => y * s, s, s); return c;
+  }
+  /* arms: 두 아미(내 아미가 아래쪽). me: 내 아미가 몇 번째인가. first: 선공인 쪽 */
+  function start(root, arms, me, seed, field, first, done) {
+    const S = SIM.create(arms, seed, true, field, first), cv = document.createElement('canvas'), g = cv.getContext('2d'); let k = 1, dpr = 1, raf = 0, dead = false;
     const stage = root.querySelector('.stage'); stage.prepend(cv);
-    const VX = x => (me === 0 ? x : W - x) * k, VY = y => (me === 0 ? y : H - y) * k;
-    let ground, still = false, selT = null;
+    // 카메라: cam 은 화면 가운데에 놓이는 판 위의 점, k 는 1칸의 화소 수. auto 면 싸우는 곳을 따라간다
+    const cam = { x: W / 2, y: H / 2, auto: true }; let cw = 1, ch = 1, kFit = 1, kMax = 3, gs = 1;
+    const VX = x => ((me === 0 ? x : W - x) - cam.x) * k + cw / 2, VY = y => ((me === 0 ? y : H - y) - cam.y) * k + ch / 2;
+    let land, still = false, selT = null;
     function size() { still = false;
-      const r = stage.getBoundingClientRect(); dpr = Math.min(2, devicePixelRatio || 1); const w = Math.min(r.width, r.height * W / H, 620); k = w / W; cv.width = W * k * dpr; cv.height = H * k * dpr; cv.style.width = W * k + 'px'; cv.style.height = H * k + 'px';
-      ground = document.createElement('canvas'); ground.width = cv.width; ground.height = cv.height; const q = ground.getContext('2d'); q.scale(dpr * k, dpr * k); q.fillStyle = '#d9c190'; q.fillRect(0, 0, W, H);
-      const R = SIM.rng(seed); for (let i = 0; i < 34; i++) { q.fillStyle = ['#e4d0a2', '#cfb681', '#d2ba87'][i % 3]; q.beginPath(); q.ellipse(R() * W, R() * H, 3 + R() * 12, 2 + R() * 6, 0, 0, 7); q.fill(); }
-      for (let i = 0; i < 16; i++) { const x = R() * W, y = R() * H, z = .8 + R() * 1.6; q.fillStyle = '#a98f62'; q.beginPath(); q.ellipse(x + z * .3, y + z * .3, z * 1.1, z * .7, 0, 0, 7); q.fill(); q.fillStyle = '#c4ab7d'; q.beginPath(); q.ellipse(x, y, z, z * .7, 0, 0, 7); q.fill(); }
-      q.strokeStyle = 'rgba(80,52,30,.22)'; q.lineWidth = .4; q.setLineDash([2, 2]); q.beginPath(); q.moveTo(0, H / 2); q.lineTo(W, H / 2); q.stroke(); q.setLineDash([]);
-      q.setTransform(dpr, 0, 0, dpr, 0, 0); FIELD.paint(q, FIELDS[field], x => x * k, y => y * k, k, k); // 전장은 반 바퀴 돌려도 같은 모양이라 뒤집지 않아도 된다
+      const r = stage.getBoundingClientRect(), k0 = k / kFit; dpr = Math.min(2, devicePixelRatio || 1); cw = Math.max(50, r.width); ch = Math.max(50, r.height); cv.width = cw * dpr; cv.height = ch * dpr; cv.style.width = cw + 'px'; cv.style.height = ch + 'px';
+      kFit = Math.min(cw / W, ch / H); kMax = Math.max(kFit * 1.9, 4.4); k = Math.max(kFit, Math.min(kMax, k0 * kFit)); gs = Math.min(kMax * dpr, 7); land = ground(field, gs); clamp();
     }
-    size(); const ro = new ResizeObserver(size); ro.observe(stage);
+    // 판 밖이 보이지 않게 카메라를 붙든다. 판이 화면보다 작으면 가운데에 둔다
+    function clamp() { const hx = cw / 2 / k, hy = ch / 2 / k; cam.x = hx * 2 >= W ? W / 2 : Math.min(W - hx, Math.max(hx, cam.x)); cam.y = hy * 2 >= H ? H / 2 : Math.min(H - hy, Math.max(hy, cam.y)); }
+    size(); k = kFit; clamp();
+    /* 싸우는 유닛들의 가운데와 퍼진 정도로 볼 곳을 정하고 천천히 따라간다 */
+    function follow(dt) {
+      if (!cam.auto) return; let n = 0, x = 0, y = 0, xx = 0, yy = 0; for (const e of S.m) if (!e.dead && !e.off) { const w = e.act > 0 || e.hurt < 2 ? 1 : S.t < 4 ? .3 : .02, q = me === 0 ? e : { x: W - e.x, y: H - e.y }; n += w; x += q.x * w; y += q.y * w; xx += q.x * q.x * w; yy += q.y * q.y * w; }
+      if (!n) return; x /= n; y /= n; const sx = Math.sqrt(Math.max(0, xx / n - x * x)), sy = Math.sqrt(Math.max(0, yy / n - y * y)); const z = S.over ? kFit : Math.max(kFit, Math.min(kMax, cw / (sx * 3.4 + 34), ch / (sy * 3.4 + 50))), a = 1 - Math.exp(-dt * 1.3); k += (z - k) * a; cam.x += (x - cam.x) * a; cam.y += (y - cam.y) * a; clamp();
+    } const ro = new ResizeObserver(size); ro.observe(stage);
     let acc = 0, last = 0, speed = 1, paused = false, sel = null, fx = [], decal = [], zones = [], noted = {}, snaps = [], evi = 0;
     const call = root.querySelector('.call'), info = root.querySelector('.info'), tug = root.querySelectorAll('.tug i'), clock = root.querySelector('.clock'), now = root.querySelectorAll('.now span');
     const note = (m, t) => { const k = m.side + '/' + m.si + t; if (noted[k]) return; noted[k] = 1; say((m.side === me ? '내 ' : '상대 ') + nameOf(m.q) + ' ' + t, m.side === me); };
@@ -42,20 +55,20 @@ const BATTLE = (() => {
       else if (e.k === 'wipe') { const q = S.sq[e.side][e.si]; if (q.q.tier !== 'boss' && q.cost >= 90) say((e.side === me ? '내 ' : '상대 ') + UNITS[q.u].name + ' 전멸', e.side !== me); }
       else if (e.k === 'blink') fx.push({ k: 'boom', x: e.x, y: e.y, r: 4, l: .3, z: .3, c: '#c9c2ff' });
         else if (e.k === 'drop') { fx.push({ k: 'boom', x: e.x, y: e.y, r: 12, l: .5, z: .5, c: '#fff' }); const m = S.m[e.id]; say('‘' + nameOf(m.q) + '’ 강습!', m.side === me); }
-        else if (e.k === 'die') { const m = S.m[e.id]; decal.push(m); if (decal.length > 140) decal.shift(); fx.push({ k: 'fall', m, l: .4, z: .4 }); if (m.tier === 'elite') say((m.side === me ? '내' : '상대') + ' 엘리트 ‘' + nameOf(m.q) + '’ 쓰러짐', m.side !== me); }
+        else if (e.k === 'die') { const m = S.m[e.id]; decal.push(m); if (decal.length > 140) decal.shift(); fx.push({ k: 'fall', m, l: .4, z: .4 }); if (m.tier === 'elite') say((m.side === me ? '내 ' : '상대 ') + (m.q.nm ? '엘리트 ‘' + m.q.nm + '’' : nameOf(m.q)) + ' 쓰러짐', m.side !== me); }
         else if (e.k === 'revive') say('‘' + nameOf(S.m[e.id].q) + '’ 다시 일어남', S.m[e.id].side === me);
-        else if (e.k === 'boss') { const m = S.m[e.id]; say((m.side === me ? '내' : '상대') + ' 보스 ‘' + nameOf(m.q) + '’ 쓰러짐', m.side !== me); }
+        else if (e.k === 'boss') { const m = S.m[e.id]; say((m.side === me ? '내 ' : '상대 ') + (m.q.nm ? '보스 ‘' + m.q.nm + '’' : nameOf(m.q)) + ' 쓰러짐', m.side !== me); }
       }
     }
     function sprite(e, x, y, al, rot) {
-      const sc = (e.tier ? TIERS[e.tier].scale : 1) * (e.lead && e.q.look ? [.88, 1, 1.15][e.q.look.s ?? 1] : 1), px = 38 * k / 3.9 * sc, u = e.q.u;
-      const s = ART.sprite(u, lookOf(arms[e.side], e.q, e.lead), Math.max(8, Math.round(px * dpr / 2) * 2), e.side === me ? '#ffd95e' : '#ff5a43'); const fx_ = me === 0 ? e.fx : -e.fx;
-      g.globalAlpha = al; const c = rot ? Math.cos(rot) : 1, n = rot ? Math.sin(rot) * fx_ : 0; g.setTransform(c * fx_, n * fx_, -n, c, x * dpr, y * dpr); g.drawImage(s.cut, -s.cx, -s.cy); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.globalAlpha = 1; return s.top / dpr;
+      const sc = (e.tier ? TIERS[e.tier].scale : 1) * (e.lead && e.q.look ? [.88, 1, 1.15][e.q.look.s ?? 1] : 1), u = e.q.u, base = 38 / 3.9 * sc * (kMax * .8), z = k / (kMax * .8); // 그림은 한 크기로 만들어 두고 배율만 바꾼다
+      const s = ART.sprite(u, lookOf(arms[e.side], e.q, e.lead), Math.max(8, Math.round(base * dpr / 2) * 2), e.side === me ? '#ffd95e' : '#ff5a43'); const fx_ = me === 0 ? e.fx : -e.fx;
+      g.globalAlpha = al; const c = rot ? Math.cos(rot) : 1, n = rot ? Math.sin(rot) * fx_ : 0; g.setTransform(c * fx_ * z, n * fx_ * z, -n * z, c * z, x * dpr, y * dpr); g.drawImage(s.cut, -s.cx, -s.cy); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.globalAlpha = 1; return s.top / dpr * z;
     }
     function draw(al) {
-      g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(ground, 0, 0); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#0d3236'; g.fillRect(0, 0, cv.width, cv.height); { const z = k * dpr / gs, x = (cw / 2 - cam.x * k) * dpr, y = (ch / 2 - cam.y * k) * dpr; g.setTransform(z, 0, 0, z, x, y); g.drawImage(land, 0, 0); } g.setTransform(dpr, 0, 0, dpr, 0, 0);
       for (const m of decal) { g.fillStyle = { mil: 'rgba(110,60,50,.3)', psy: 'rgba(90,80,150,.28)', mon: 'rgba(130,35,60,.32)', pla: 'rgba(70,110,50,.3)' }[m.u.f]; g.beginPath(); g.ellipse(VX(m.x), VY(m.y), m.st.sz * k * .8, m.st.sz * k * .45, 0, 0, 7); g.fill(); }
-      const L = S.m.filter(e => !e.dead && !e.off).sort((a, b) => (!!a.u.fly - !!b.u.fly) * 999 + (a.y - b.y) * (me === 0 ? 1 : -1));
+      const vx = cw / 2 / k + 12, vy = ch / 2 / k + 16, L = S.m.filter(e => !e.dead && !e.off && Math.abs((me === 0 ? e.x : W - e.x) - cam.x) < vx && Math.abs((me === 0 ? e.y : H - e.y) - cam.y) < vy).sort((a, b) => (!!a.u.fly - !!b.u.fly) * 999 + (a.y - b.y) * (me === 0 ? 1 : -1));
       const pos = e => [VX(e.px + (e.x - e.px) * al), VY(e.py + (e.y - e.py) * al)];
       zones = zones.filter(z => z.end > S.t); for (const z of zones) { g.fillStyle = z.side === me ? 'rgba(72,120,48,.34)' : 'rgba(120,70,40,.36)'; g.beginPath(); g.ellipse(VX(z.x), VY(z.y), z.r * k, z.r * k * .8, 0, 0, 7); g.fill(); g.strokeStyle = z.side === me ? '#5d8a3a' : '#a8492f'; g.lineWidth = 1.5; for (let i = 0; i < 7; i++) { const a = i * .9 + z.x, q = z.r * k * (.35 + (i % 3) * .25), x = VX(z.x) + Math.cos(a) * q, y = VY(z.y) + Math.sin(a) * q * .8; g.beginPath(); g.moveTo(x - 3, y + 2); g.lineTo(x, y - 5); g.lineTo(x + 3, y + 2); g.stroke(); } }
     for (const e of L) if (e.tier === 'boss' && e.q.aura && e.q.aura !== 'summon') { const [x, y] = pos(e); g.strokeStyle = e.side === me ? 'rgba(255,248,215,.75)' : 'rgba(200,60,50,.55)'; g.lineWidth = 1.5; g.setLineDash([5, 5]); g.beginPath(); g.ellipse(x, y, 26 * k, 26 * k, 0, 0, 7); g.stroke(); g.setLineDash([]); }
@@ -82,7 +95,7 @@ const BATTLE = (() => {
       // 이름표: 보스 먼저, 겹치면 엘리트는 생략
       const used = []; g.textAlign = 'center'; g.lineWidth = 3; g.strokeStyle = '#231a24'; g.lineJoin = 'round';
       for (const [e, x, y] of tags.sort((a, b) => (b[0].tier === 'boss') - (a[0].tier === 'boss'))) {
-        g.font = '700 ' + (e.tier === 'boss' ? 14 : 13) + "px 'IBM Plex Sans KR',sans-serif"; const n = nameOf(e.q), w = g.measureText(n).width / 2, tx = Math.min(W * k - w - 2, Math.max(w + 2, x));
+        g.font = '700 ' + (e.tier === 'boss' ? 14 : 13) + "px 'IBM Plex Sans KR',sans-serif"; const n = nameOf(e.q), w = g.measureText(n).width / 2, tx = Math.min(cw - w - 2, Math.max(w + 2, x));
         if (e.tier !== 'boss' && used.some(r => Math.abs(r[0] - tx) < r[2] + w && Math.abs(r[1] - y) < 14)) continue;
         used.push([tx, y, w]); g.strokeText(n, tx, y); g.fillStyle = e.side === me ? '#ffe9a6' : '#ffc4b8'; g.fillText(n, tx, y);
       }
@@ -102,7 +115,10 @@ const BATTLE = (() => {
         else if (f.k === 'fall') sprite(f.m, VX(f.m.x), VY(f.m.y), 1 - p, -p * 1.3);
       }
     }
-    function hud() {
+    /* 작은 지도: 화면이 판 전체를 다 못 보여 줄 때만 */
+    const mm = root.querySelector('.mini'); let mg = null, ml = null; if (mm) { mm.width = W; mm.height = H; mg = mm.getContext('2d'); ml = ground(field, .5); }
+    function miniMap() { if (!mm) return; const big = k < kFit * 1.08; mm.style.opacity = big ? 0 : 1; if (big) return; mg.drawImage(ml, 0, 0, W, H); for (const e of S.m) if (!e.dead && !e.off) { const x = me === 0 ? e.x : W - e.x, y = me === 0 ? e.y : H - e.y, r = e.tier || e.u.big ? 4 : 2.4; mg.fillStyle = e.side === me ? '#7a5200' : '#a3201a'; mg.fillRect(x - r, y - r, r * 2, r * 2); } mg.strokeStyle = '#231a24'; mg.lineWidth = 4; mg.strokeRect(cam.x - cw / 2 / k, cam.y - ch / 2 / k, cw / k, ch / k); }
+    function hud() { miniMap();
       const p = [0, 0]; for (const e of S.m) if (!e.dead) p[e.side] += e.pts * (e.hp / e.mhp * .5 + .5);
       tug[0].style.transform = 'scaleX(' + p[me] / S.pts0[me] + ')'; tug[1].style.transform = 'scaleX(' + p[1 - me] / S.pts0[1 - me] + ')'; clock.textContent = Math.floor(S.t) + '초';
       if (sel) { const l = S.sq[sel[0]][sel[1]]; info.hidden = false; info.textContent = (sel[0] === me ? '내 ' : '상대 ') + nameOf(l.q) + ' · ' + (l.n - l.lost) + '/' + l.n + ' 생존 · 준 피해 ' + Math.round(l.dealt) + ' · 잡은 적 ' + Math.round(l.kill) + '점'; } else info.hidden = true;
@@ -111,17 +127,27 @@ const BATTLE = (() => {
     if (!snaps.length || S.t - snaps[snaps.length - 1].t > .5) snaps.push({ t: S.t, k: S.sq.map(l => l.map(q => q.kill)) });
     [me, 1 - me].forEach((s, z) => { let b = null, bs = 12; S.sq[s].forEach((l, i) => { const v = l.kill - snaps[0].k[s][i]; if (v > bs) { bs = v; b = l; } }); now[z].textContent = b ? nameOf(b.q) + ' +' + Math.round(bs) : ''; });
     }
-    cv.onclick = ev => { const r = cv.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top; let b = null, bs = 34; for (const e of S.m) if (!e.dead && !e.off) { const d = Math.hypot(VX(e.x) - x, VY(e.y) - 3 * k - y); if (d < bs) { bs = d; b = e; } } sel = b ? [b.side, b.si] : null; hud(); };
+    // 끌면 옮기고, 두 손가락이나 휠이면 키운다. 손대는 순간 따라가기를 멈추고, 단추로 다시 켠다
+    const fb = root.querySelector('.follow'), manual = v => { cam.auto = !v; still = false; if (fb) fb.hidden = !v; }; if (fb) fb.onclick = () => manual(false);
+    const P = new Map(); let moved = 0, pin = 0;
+    const zoom = (z, x, y) => { const bx = (x - cw / 2) / k + cam.x, by = (y - ch / 2) / k + cam.y; k = Math.max(kFit, Math.min(kMax, k * z)); cam.x = bx - (x - cw / 2) / k; cam.y = by - (y - ch / 2) / k; clamp(); manual(true); };
+    cv.onpointerdown = e => { P.set(e.pointerId, [e.clientX, e.clientY]); if (P.size === 1) moved = 0; pin = 0; try { cv.setPointerCapture(e.pointerId); } catch (x) { } };
+    cv.onpointermove = e => { const o = P.get(e.pointerId); if (!o) return; const dx = e.clientX - o[0], dy = e.clientY - o[1]; P.set(e.pointerId, [e.clientX, e.clientY]); moved += Math.abs(dx) + Math.abs(dy);
+      if (P.size === 2) { const [a, b] = [...P.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), r = cv.getBoundingClientRect(); if (pin) zoom(d / pin, (a[0] + b[0]) / 2 - r.left, (a[1] + b[1]) / 2 - r.top); pin = d; }
+      else if (moved > 8) { cam.x -= dx / k; cam.y -= dy / k; clamp(); manual(true); } };
+    cv.onpointerup = cv.onpointercancel = e => { P.delete(e.pointerId); pin = 0; };
+    cv.onwheel = e => { e.preventDefault(); const r = cv.getBoundingClientRect(); zoom(Math.exp(-e.deltaY * .0015), e.clientX - r.left, e.clientY - r.top); };
+    cv.onclick = ev => { if (moved > 8) return; const r = cv.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top; let b = null, bs = 34; for (const e of S.m) if (!e.dead && !e.off) { const d = Math.hypot(VX(e.x) - x, VY(e.y) - 3 * k - y); if (d < bs) { bs = d; b = e; } } sel = b ? [b.side, b.si] : null; hud(); };
     let hudT = 0, endT = 0;
     function loop(now) {
       if (dead) return; raf = requestAnimationFrame(loop); const el = Math.min(.1, (now - last) / 1000 || 0); last = now;
       if (!paused) { const d = el * speed; acc += d; while (acc >= DT) { acc -= DT; S.step(); } events(); for (const f of fx) f.l -= d; fx = fx.filter(f => f.l > 0); if (S.over) { endT += el; if (endT > 1.3) return finish(); } }
-      if (!paused || !still || selT !== sel) { draw(S.over ? 1 : acc / DT); still = paused; selT = sel; } if (now - hudT > 120) { hudT = now; hud(); }
+      if (!paused) follow(el * Math.min(2, speed)); if (!paused || !still || selT !== sel) { draw(S.over ? 1 : acc / DT); still = paused; selT = sel; } if (now - hudT > 120) { hudT = now; hud(); }
     }
     const stop = () => { dead = true; cancelAnimationFrame(raf); ro.disconnect(); };
     const finish = () => { if (dead && !S.over) return; while (!S.over) S.step(); stop(); done(S); };
     hud(); raf = requestAnimationFrame(loop);
     return { speed: v => { speed = v; }, pause: v => { paused = v; }, skip: finish, stop, S };
   }
-  return { start, lookOf, nameOf };
+  return { start, lookOf, nameOf, ground };
 })();
