@@ -132,13 +132,13 @@ const DETS = {
   focus:  { f: 'mil', per: .06, max: 5 },              // 여러 부대가 한 적을 쏠수록 세짐
   veil:   { f: 'psy', rate: .15 },                     // 보호막이 남아 있는 동안 공격 속도
   slip:   { f: 'psy', at: .3, back: 16, sh: 0, rest: 1.5 },      // 위험하면 한 번 뒤로 순간이동
-  choir:  { f: 'psy', time: .35, dmg: .22 },            // 묶는 시간과 묶인 적이 받는 피해
-  tide:   { f: 'mon', wait: 6, part: .6 },             // 전멸한 떼가 절반으로 다시 옴
+  choir:  { f: 'psy', time: .35, dmg: .27 },            // 묶는 시간과 묶인 적이 받는 피해
+  tide:   { f: 'mon', wait: 6, part: .7 },             // 전멸한 떼가 절반으로 다시 옴
   tunnel: { f: 'mon', at: 5, arm: 4 },                         // 우회 부대가 땅굴로 감
   apex:   { f: 'mon', heal: .06, up: .05, max: .4 },   // 큰 괴물이 잡을수록 강해짐
-  spread: { f: 'pla', t: 6, r: 6, dps: 6 },            // 쓰러진 자리에 가시밭
-  deep:   { f: 'pla', regen: 3, def: .15 },             // 제자리에서 버티면 재생과 방어
-  walk:   { f: 'pla', sp: .65, hold: 2.4 },             // 빨리 걷고 처음 때린 적을 묶음
+  spread: { f: 'pla', t: 6, r: 4.5, dps: 4 },          // 쓰러진 자리에 가시밭
+  deep:   { f: 'pla', regen: 3, def: .1 },             // 제자리에서 버티면 재생과 방어
+  walk:   { f: 'pla', sp: .65, hold: 3 },             // 빨리 걷고 처음 때린 적을 묶음
 };
 const detsOf = f => Object.keys(DETS).filter(d => DETS[d].f === f);
 
