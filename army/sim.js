@@ -1,7 +1,7 @@
 /* 전투 계산. 화면과 무관하게 돌아가고, 같은 두 아미와 같은 판 번호면 언제나 같은 결과가 나온다.
    기기마다 값이 달라질 수 있는 삼각함수는 쓰지 않는다. */
 const SIM = (() => {
-  const D = Object.assign({}, typeof module !== 'undefined' ? require('./data.js') : { UNITS, FACTIONS, TIERS, TRAITS, AURAS, COLS, ROWS, squadCost });
+  const D = Object.assign({}, typeof module !== 'undefined' ? require('./data.js') : { UNITS, FACTIONS, TIERS, TRAITS, AURAS, COLS, ROWS, squadCost, DETS, FIELDS, GROUND, detsOf });
   D.squadCostOf = q => D.squadCost(q);
   const W = 110, H = 180, DT = 0.1, TMAX = 100, HEAT = 55;
   const rng = s => () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
@@ -36,18 +36,24 @@ const SIM = (() => {
   }
 
   /* a: [아래 아미, 위 아미]. rec 가 있으면 화면용 사건을 rec.ev 에 쌓는다. */
-  function create(a, seed, rec) {
+  function create(a, seed, rec, field = 0) {
+    const F = (D.FIELDS[field] || D.FIELDS[0]).p, RKS = F.filter(p => p.k === 'rock'), SOFT = F.filter(p => p.k !== 'rock'), G = D.GROUND;
+    const dn = a.map(x => x.d || D.detsOf(x.f)[0]), dv = dn.map(d => D.DETS[d]), is = (s, d) => dn[s] === d;
     const U = {}; for (const k in D.UNITS) U[k] = full(D.UNITS[k]);
-    const R = rng(seed), S = { t: 0, over: false, win: -1, m: [], sq: [[], []], tl: [], ks: [], ev: [], lob: [], pts0: [0, 0], first: null, bossDead: [null, null], zones: [], fallen: [[], []], spawned: [0, 0], regen: [0, 0], ccIn: [0, 0] };
+    const R = rng(seed), S = { t: 0, over: false, win: -1, m: [], sq: [[], []], tl: [], ks: [], ev: [], lob: [], pts0: [0, 0], first: null, bossDead: [null, null], zones: [], fallen: [[], []], spawned: [0, 0], back: [], tun: {}, field, regen: [0, 0], ccIn: [0, 0] };
     const rank = (s, y) => s === 0 ? y : H - y;
     let k_ = 0;
     const mk = (side, si, q, lead, x, y, sum) => {
       const u = U[q.u], st = stats(q, lead);
-      const e = { id: S.m.length, side, si, q, u, lead, sum, tier: lead ? q.tier : null, x, y, px: x, py: y, hx: x, hy: y, hp: st.hp, mhp: st.hp, sh: st.sh, msh: st.sh, st, ar: st.ar, cool: R() * st.cd, tg: null, re: R() * .5, still: 0, hurt: 9, fr: 0, stun: 0, rootT: 0, slow: 0, dot: 0, dotT: 0, dotS: null, dead: false, wp: null, fx: side === 0 ? 1 : -1, act: 0, pts: 0, bl: 2, off: 0, cf: 0, cfS: null, fear: 0, fearS: null, mk: 0, mkA: 0, inf: 0, infS: null, rk: 0, life: 0, fl: 0, hid: !!u.hide, sk: 0, sm: 0, spw: 0, gd: 0, rv: 0, rt: null, lp: 0, guard: 0, arm: 0, rz: 0, at: 0 };
+      const e = { id: S.m.length, side, si, q, u, lead, sum, tier: lead ? q.tier : null, x, y, px: x, py: y, hx: x, hy: y, hp: st.hp, mhp: st.hp, sh: st.sh, msh: st.sh, st, ar: st.ar, cool: R() * st.cd, tg: null, re: R() * .5, still: 0, hurt: 9, fr: 0, stun: 0, rootT: 0, slow: 0, dot: 0, dotT: 0, dotS: null, dead: false, wp: null, fx: side === 0 ? 1 : -1, act: 0, pts: 0, bl: 2, off: 0, cf: 0, cfS: null, fear: 0, fearS: null, mk: 0, mkA: 0, inf: 0, infS: null, rk: 0, life: 0, fl: 0, hid: !!u.hide, sk: 0, sm: 0, spw: 0, gd: 0, rv: 0, rt: null, lp: 0, guard: 0, arm: 0, rz: 0, at: 0, cv: 0, mi: 1, av: 0, fm: 0, fmt: -9, sl: 0, gr: 0, wk: 0, vh: 0 };
       if (u.line) e.cool = st.cd;
       if (u.dig) { e.off = u.dig + k_ * .15; }
       if (u.build) e.sk = u.build - 2; if (u.decoy) e.sk = u.decoy - 1; if (u.gulp || u.hook || u.fear) e.sk = 2;
       if (q.ord === 'flank' && u.sp && !u.dig) e.wp = { x: q.cell % D.COLS < D.COLS / 2 ? 6 : W - 6, k: 0 };
+      if (u.sp && !sum && q.ord === 'flank' && is(side, 'tunnel') && !u.fly && !u.dig) { e.off = dv[side].at + (k_ % 6) * .1; e.wp = null; e.at = 1; }
+      if (u.sp && is(side, 'walk')) st.sp *= 1 + dv[side].sp;
+      if (is(side, 'armor') && u.big) st.sp *= 1 + dv[side].sp;
+      if (is(side, 'choir')) st.stun *= 1 + dv[side].time;
       if (lead && st.tr.drop) { e.off = 5; e.wp = null; }
       S.m.push(e); return e;
     };
@@ -77,6 +83,12 @@ const SIM = (() => {
     const summon = (e, u, x, y, n) => { if (S.spawned[e.side] >= 60) return null; S.spawned[e.side]++; const z = mk(e.side, e.si, { u, cell: e.q.cell, ord: 'adv' }, false, Math.min(W - 3, Math.max(3, x)), Math.min(H - 3, Math.max(3, y)), true); log(e).made++; ev('add', { id: z.id }); return z; };
     const ev = rec ? (k, o) => S.ev.push(Object.assign({ k, t: S.t }, o)) : () => {};
     let heat = 1;
+    // 두 점 사이를 바위가 막고 있는가
+    const blk = (p, o) => { for (const c of RKS) { const dx = o.x - p.x, dy = o.y - p.y, l2 = dx * dx + dy * dy || 1; let k = ((c.x - p.x) * dx + (c.y - p.y) * dy) / l2; if (k <= 0 || k >= 1) continue; const x = p.x + dx * k - c.x, y = p.y + dy * k - c.y, r = c.a * .9; if (x * x + y * y < r * r) return true; } return false; };
+    const direct = e => RKS.length > 0 && !e.u.fly && !e.u.lob && e.st.rg >= 12;
+    const bits = m => { let n = 0; while (m) { m &= m - 1; n++; } return n; };
+    const range = e => is(e.side, 'base') && e.still > 1.5 && e.st.rg > 12 ? e.st.rg * (1 + dv[e.side].rg) : e.st.rg;
+    const stuckNow = e => e.stun > 0 || e.rootT > 0 || e.cf > 0 || e.fear > 0;
     const auras = [[], []];
     for (const e of M) if (e.tier === 'boss' && e.q.aura) auras[e.side].push(e);
     const near = (list, e, k, r) => { for (const b of list) if (!b.dead && !b.off && b.q.aura === k && dist(b, e) < r) return true; return false; };
@@ -85,11 +97,12 @@ const SIM = (() => {
       if (e.st.tr.revive && !e.rv) { e.rv = 1; e.hp = e.mhp * .4; e.dotT = 0; e.stun = 0; ev('revive', { id: e.id }); return; }
       e.dead = true; e.hp = 0; const l = log(e);
       if (!e.sum) l.lost++;
-      if (src) cred(src).kill += e.pts;
+      if (src) { cred(src).kill += e.pts; if (is(src.side, 'apex') && !src.dead && (src.u.big || src.tier) && e.side !== src.side) { const v = dv[src.side], w = Math.min(2, .4 + e.pts / 25); src.gr = Math.min(v.max, src.gr + v.up * w); const h = Math.min(src.mhp - src.hp, src.mhp * v.heal * w); src.hp += h; cred(src).heal += h; } }
+      if (is(e.side, 'spread') && !e.u.tok && S.zones.length < 90) { const v = dv[e.side], r = v.r + (e.u.big ? 3 : 0); S.zones.push({ x: e.x, y: e.y, r, t0: S.t, end: S.t + v.t, side: e.side, src: e, dps: v.dps }); ev('zone', { x: e.x, y: e.y, r, d: v.t, side: e.side }); }
       if (e.inf > 0 && e.infS && e.side !== e.infS.side && !e.u.tok) for (let i = 0; i < (e.pts > 60 ? 4 : 2); i++) summon(e.infS, 'swarm', e.x + (R() - .5) * 5, e.y + (R() - .5) * 5);
       if (e.u.f === 'pla' && !e.sum && !e.lead && !e.u.big && !e.rz) { e.at = S.t; S.fallen[e.side].push(e); }
       ev('die', { id: e.id, by: src ? src.id : -1 });
-      if (!e.sum && !M.some(o => !o.dead && !o.sum && o.side === e.side && o.si === e.si)) { l.dead = S.t; ev('wipe', { side: e.side, si: e.si }); }
+      if (!e.sum && !M.some(o => !o.dead && !o.sum && o.side === e.side && o.si === e.si)) { l.dead = S.t; ev('wipe', { side: e.side, si: e.si }); if (is(e.side, 'tide') && l.n >= 4 && !l.re) { l.re = 1; S.back.push({ at: S.t + dv[e.side].wait, side: e.side, si: e.si, q: e.q, n: Math.max(2, Math.round(l.n * dv[e.side].part)) }); } }
       if (e.tier === 'boss') { S.bossDead[e.side] = S.t; l.bdead = S.t; ev('boss', { side: e.side, id: e.id }); }
       if (e.u.f === 'mon') for (const o of A) if (!o.dead && o.side === e.side && o.u.f === 'mon' && dist(o, e) < 13) o.fr = 3;
     }
@@ -98,6 +111,12 @@ const SIM = (() => {
       const l = src ? cred(src) : null, le = log(e);
       let d = dm * heat;
       if (e.mk > 0) d *= 1 + e.mkA;
+      if (src && !o.dot) {
+        const s = src.side; if (dn[s] === 'choir' && stuckNow(e)) d *= 1 + dv[s].dmg;
+        else if (dn[s] === 'focus' && e.side !== s) { if (S.t - e.fmt > 1.5) e.fm = 0; e.fm |= 1 << src.si; e.fmt = S.t; d *= 1 + dv[s].per * Math.min(dv[s].max, bits(e.fm) - 1); }
+        if (!o.melee) { if (e.cv && !src.u.cone) { const b = d * G.cover; d -= b; } if (e.vh) d *= 1 - dv[e.side].cov; }
+      }
+      if (e.still > 1.5 && (dn[e.side] === 'base' && e.st.rg > 12 || dn[e.side] === 'deep')) d *= 1 - dv[e.side].def;
       if (o.melee && e.u.fly && src && !src.u.fly) d *= .35;
       if (!o.dot) {
         const ar = Math.max(0, e.ar) * (src ? (src.u.pure ? 0 : 1) * (src.u.pen || 1) * (src.st.tr.pierce ? .3 : 1) : 1), d2 = Math.max(d - ar, d * .12);
@@ -116,13 +135,15 @@ const SIM = (() => {
         if (e.st.tr.barbs && o.melee && !o.ref) hurt(e, src, real * .5, { ref: 1, dot: 1 });
       }
       if (e.hp <= 0 && !e.dead) kill(e, src);
+      else if (dn[e.side] === 'slip' && !e.sl && !e.sum && e.hp < e.mhp * dv[e.side].at && e.stun <= 0) { const v = dv[e.side]; e.sl = 1; ev('blink', { x: e.x, y: e.y }); e.y += (e.side ? -1 : 1) * v.back; e.y = Math.min(H - 4, Math.max(4, e.y)); e.px = e.x; e.py = e.y; e.sh = Math.max(e.sh, e.msh * v.sh); e.stun = v.rest; e.rootT = 0; e.lp = 0; e.re = 0; ev('blink', { x: e.x, y: e.y }); }
     }
     function onHit(src, e, dm, o) {
       const u = src.u, st = src.st;
+      if (dn[src.side] === 'walk' && !src.wk && !e.u.fly && !src.sum) { src.wk = 1; const k = dv[src.side].hold * e.st.cc; e.rootT = Math.max(e.rootT, k); cred(src).cc += k; S.ccIn[e.side] += k * e.pts; }
       if (u.infect) { e.inf = u.infect; e.infS = src; }
       hurt(src, e, dm, o); if (e.dead) return;
       if (u.mark) { e.mk = 4; e.mkA = Math.min(.5, u.mark * st.pw); }
-      if (u.charm && !e.u.tok) { const k = u.charm * Math.sqrt(st.pw) * e.st.cc; e.cf = k; e.cfS = src; e.tg = null; e.re = 0; e.wp = null; cred(src).cc += k; S.ccIn[e.side] += k * e.pts; ev('charm', { id: e.id }); }
+      if (u.charm && !e.u.tok) { const k = u.charm * Math.sqrt(st.pw) * e.st.cc * (dn[src.side] === 'choir' ? 1 + dv[src.side].time : 1); e.cf = k; e.cfS = src; e.tg = null; e.re = 0; e.wp = null; cred(src).cc += k; S.ccIn[e.side] += k * e.pts; ev('charm', { id: e.id }); }
       if (u.rootB && !e.u.fly) { const k = u.rootB * e.st.cc; e.rootT = Math.max(e.rootT, k); cred(src).cc += k; S.ccIn[e.side] += k * e.pts; }
       if (u.shred) e.ar = Math.max(-2, e.ar - u.shred * (src.tier ? 1.5 : 1) * (o.k || 1));
       if (st.dot) { if (st.dot >= e.dot || e.dotT <= 0) { e.dot = st.dot; e.dotS = src; } e.dotT = 4; }
@@ -141,6 +162,7 @@ const SIM = (() => {
         for (const o of A) if (!o.dead && !o.off && foe(src, o)) {
           const ox = o.x - src.x, oy = o.y - src.y, f = ox * nx + oy * ny, s = Math.abs(ox * ny - oy * nx);
           if (f < -1 || f > st.rg + 1 + o.st.sz) continue;
+          if (u.line && RKS.length && !o.u.fly && blk(src, o)) continue;
           if (u.line ? s < u.line + o.st.sz * .5 : s < 1.5 + f * .55 + o.st.sz * .3) onHit(src, o, o === e || u.cone ? dm : dm * .8, {});
         }
         return;
@@ -161,13 +183,14 @@ const SIM = (() => {
     }
     const fast = e => e.u.sp;
     function pick(e) {
-      const pf = e.u.pref, rg = e.st.rg, melee = rg < 12, back = e.q.ord === 'flank' || (e.lead && e.st.tr.drop);
+      const dir = direct(e), foc = is(e.side, 'focus'); const pf = e.u.pref, rg = range(e), melee = rg < 12, back = e.q.ord === 'flank' || (e.lead && e.st.tr.drop);
       let best = null, bs = 1e9;
       for (const o of A) {
         if (o.dead || o.off || o.hid || !foe(e, o)) continue;
         const d = dist(e, o); if (e.u.min && d < e.u.min) continue;
         let s = d;
-        const inR = d - o.st.sz < rg;
+        let inR = d - o.st.sz < rg; if (inR && dir && !o.u.fly && blk(e, o)) { inR = false; s += 10; }
+        if (o.cv && !melee) s += 5; if (foc && S.t - o.fmt < 1.5 && inR) s -= 12;
         if (!inR) s += melee ? 0 : 25;
         if (pf === 'big') s -= inR ? Math.min(45, o.hp / 9) : Math.min(18, o.hp / 25);
         else if (pf === 'fast' && inR) s -= fast(o) * 2;
@@ -206,27 +229,34 @@ const SIM = (() => {
       S.t += DT; const t = S.t; A = M.filter(e => !e.dead); heat = t > HEAT ? 1 + (t - HEAT) * .05 : 1;
       for (let i = S.lob.length - 1; i >= 0; i--) { const l = S.lob[i]; if (t >= l.at) { S.lob.splice(i, 1); ev('boom', { x: l.x, y: l.y, r: l.src.st.splash, u: l.src.q.u, side: l.src.side }); strike(l.src, l.e, l.x, l.y); } }
       if (S.zones.length && Math.round(t / DT) % 3 === 0) { S.zones = S.zones.filter(z => z.end > t); for (const o of A) if (!o.dead && !o.off && !o.u.fly) { let b = null; for (const z of S.zones) if (o.side !== z.side && (!b || z.dps > b.dps) && dist(o, z) < z.r) b = z; if (b) { o.slow = Math.max(o.slow, .5); hurt(b.src, o, b.dps * DT * 3, { dot: 1 }); } } }
-      const flip = Math.round(t / DT) % 2, n = M.length;
+      for (let i = S.back.length - 1; i >= 0; i--) if (t >= S.back[i].at) { const b = S.back[i]; S.back.splice(i, 1); const cx = 11 + b.q.cell % D.COLS * 22; for (let j = 0; j < b.n; j++) { const x = cx + (j % 6 - 2.5) * 3.2, y = H - 5 - ((j / 6) | 0) * 3.5, z = mk(b.side, b.si, { u: b.q.u, cell: b.q.cell, ord: 'adv' }, false, b.side === 0 ? x : W - x, rank(b.side, y), true); S.sq[b.side][b.si].back++; ev('add', { id: z.id }); } ev('tide', { side: b.side, si: b.si }); }
+      const tick = Math.round(t / DT), flip = tick % 2, n = M.length;
       for (let ii = 0; ii < n; ii++) {
         const e = M[flip ? n - 1 - ii : ii];
         if (e.dead) continue;
         e.px = e.x; e.py = e.y;
         if (e.off) {
           if (t >= e.off) {
-            const dig = e.u.dig; e.off = 0; let b = null, bs = -1;
-            for (const o of A) if (!o.dead && !o.off && o.side !== e.side) { const s = dig ? crowd(o) + R() * 12 : (e.side === 0 ? H - o.y : o.y) + (o.st.rg > 25 ? 40 : 0); if (s > bs) { bs = s; b = o; } }
+            const tn = e.at === 1 && !e.dead && is(e.side, 'tunnel') && e.q.ord === 'flank' && !(e.lead && e.st.tr.drop), key = e.side + '/' + e.si, dig = e.u.dig || tn; e.off = 0; let b = null, bs = -1; e.at = 0;
+            if (tn && S.tun[key]) b = S.tun[key]; else
+            for (const o of A) if (!o.dead && !o.off && o.side !== e.side) { const s = dig && !tn ? crowd(o) + R() * 12 : (e.side === 0 ? H - o.y : o.y) + (o.st.rg > 25 ? 40 : 0); if (s > bs) { bs = s; b = o; } }
             if (b) { e.x = Math.min(W - 5, Math.max(5, b.x + (R() - .5) * 8)); e.y = Math.min(H - 4, Math.max(4, b.y + (e.side === 0 ? 1 : -1) * (dig ? 2 : 6))); }
+            if (tn && b && !S.tun[key]) S.tun[key] = { x: b.x, y: b.y + (e.side ? 1 : -1) * 6 };
             e.px = e.x; e.py = e.y; e.re = 0;
-            for (const o of A) if (!o.dead && !o.off && o.side !== e.side && dist(o, e) < (dig ? 9 : 12)) { o.stun = Math.max(o.stun, (dig ? .9 : 1.8) * o.st.cc); if (dig) hurt(e, o, e.st.dm * .8, {}); }
-            e.arm = dig ? 1.5 : 6; ev(dig ? 'dig' : 'drop', { id: e.id, x: e.x, y: e.y });
+            for (const o of A) if (!o.dead && !o.off && o.side !== e.side && dist(o, e) < (dig ? 9 : 12)) { o.stun = Math.max(o.stun, (tn ? .4 : dig ? .9 : 1.8) * o.st.cc); if (dig && !tn) hurt(e, o, e.st.dm * .8, {}); }
+            e.arm = tn ? dv[e.side].arm : dig ? 1.5 : 6; ev(dig ? 'dig' : 'drop', { id: e.id, x: e.x, y: e.y });
           }
           continue;
         }
         e.hurt += DT; if (e.arm > 0) e.arm -= DT; if (e.fr > 0) e.fr -= DT; if (e.slow > 0) e.slow -= DT; if (e.act > 0) e.act -= DT; if (e.mk > 0) e.mk -= DT; if (e.inf > 0) e.inf -= DT; if (e.cf > 0) { e.cf -= DT; if (e.cf <= 0) { e.tg = null; e.re = 0; } }
         if (e.u.taunt) { e.life += DT; if (e.life > 13) { e.dead = true; ev('die', { id: e.id, by: -1 }); continue; } }
         if (e.hid && t > 28) e.hid = false;
+        if ((tick + e.id) % 3 === 0) {
+          e.cv = 0; e.mi = 1; if (!e.u.fly) for (const p of SOFT) { const x = e.x - p.x, y = e.y - p.y; if (p.k === 'ruin') { if (Math.abs(x) < p.a * .5 && Math.abs(y) < p.b * .5) { if (e.u.big) e.mi = Math.min(e.mi, G.big); else e.cv = 1; } } else if (x * x / (p.a * p.a) + y * y / (p.b * p.b) < 1) e.mi = G.mire; }
+          if (dn[e.side] === 'armor') { e.vh = 0; if (!e.u.big && !e.u.fly) for (const o of A) if (!o.dead && !o.off && o.u.big && !o.u.fly && o.side === e.side && dist(o, e) < dv[e.side].r) { e.vh = 1; break; } }
+        }
         if (e.dotT > 0) { e.dotT -= DT; hurt(e.dotS, e, e.dot * DT, { dot: 1 }); if (e.dead) continue; }
-        if (e.u.f === 'pla' && e.hp < e.mhp) { const h = Math.min(e.mhp - e.hp, e.mhp * .009 * DT); e.hp += h; S.regen[e.side] += h; }
+        if (e.u.f === 'pla' && e.hp < e.mhp) { const h = Math.min(e.mhp - e.hp, e.mhp * .009 * DT * (dn[e.side] === 'deep' && e.still > 2 ? 1 + dv[e.side].regen : 1)); e.hp += h; S.regen[e.side] += h; }
         if (e.msh && e.hurt > 4 && e.sh < e.msh) { const h = Math.min(e.msh - e.sh, e.msh * .14 * DT); e.sh += h; S.regen[e.side] += h; }
         if (e.tier === 'boss' && e.q.aura === 'summon') { e.sm = (e.sm || 0) + DT; if (e.sm > 5) { e.sm = 0; if (S.spawned[e.side] < 60) { S.spawned[e.side]++; const z = mk(e.side, e.si, e.q, false, e.x + (R() - .5) * 8, e.y, true); z.u = U[e.q.u]; z.hp = z.mhp = z.mhp * Math.min(1, 14 / (z.u.cost / z.u.n)); z.st.dm *= Math.min(1, 14 / (z.u.cost / z.u.n)); ev('add', { id: z.id }); } } }
         if (e.stun > 0) { e.stun -= DT; e.still = 0; continue; }
@@ -238,10 +268,11 @@ const SIM = (() => {
         if (e.u.spawn) { e.spw += DT; if (e.spw >= e.st.spawn) { e.spw = 0; if (S.spawned[e.side] < 60) { S.spawned[e.side]++; const z = mk(e.side, e.si, { u: 'swarm', cell: e.q.cell, ord: 'adv' }, false, e.x + (R() - .5) * 5, e.y + (e.side ? 4 : -4), true); ev('add', { id: z.id }); } } }
         // 방벽
         if (e.u.guard) { e.gd = (e.gd || 0) + DT; if (e.gd >= 1.2) { const o = ally(e); if (o) { e.gd = 0; o.sh = Math.min(o.sh + e.st.guard, o.msh + e.st.guard * 3); o.guard = o.sh; log(e).heal += e.st.guard; ev('heal', { a: e.id, b: o.id }); } } }
-        let hx = 0, hy = 0, go = false, sp = e.st.sp * (e.fr > 0 ? 1.25 : 1) * (e.slow > 0 ? .6 : 1);
-        let rate = 1;
+        let hx = 0, hy = 0, go = false, sp = e.st.sp * (e.fr > 0 ? 1.25 : 1) * (e.slow > 0 ? .6 : 1) * e.mi;
+        let rate = 1 + e.gr;
+        if (dn[e.side] === 'veil' && e.sh > 1) rate *= 1 + dv[e.side].rate;
         if (e.fr > 0) rate *= 1.35; if (e.slow > 0) rate *= .8;
-        if (e.u.f === 'mil' && e.still > 1.5 && e.st.rg > 12) rate *= 1.25;
+        if (e.u.f === 'mil' && e.st.rg > 12 && (e.still > 1.5 || dn[e.side] === 'armor' && e.u.big)) rate *= 1.25;
         const bd = S.bossDead[e.side]; if (bd !== null && t - bd < 8) rate *= .8;
         if (auras[e.side].length && near(auras[e.side], e, 'lead', 26)) rate *= 1.15;
         if (auras[1 - e.side].length && near(auras[1 - e.side], e, 'dread', 26)) rate *= .75;
@@ -268,7 +299,7 @@ const SIM = (() => {
             if (o) {
               const d = dist(e, o) - o.st.sz * .5 - e.st.sz * .3;
               if (e.hid && d < 13 && d > e.st.rg) { e.lp = Math.max(e.lp || 0, .35); }
-              if (d <= e.st.rg) {
+              if (d <= range(e) && !(direct(e) && !o.u.fly && blk(e, o))) {
                 if (e.cool <= 0 && !e.u.taunt) {
                   e.cool = e.st.cd; e.act = .22; if (o.x !== e.x) e.fx = o.x > e.x ? 1 : -1;
                   if (log(e).first === null && !e.sum) log(e).first = t;
@@ -290,7 +321,11 @@ const SIM = (() => {
           if (e.hid) sp *= .6;
           if (e.lp > 0) { e.lp -= DT; sp = 42; }
         }
-        if (go && e.rootT <= 0) { const l = Math.sqrt(hx * hx + hy * hy) || 1; e.x += hx / l * sp * DT; e.y += hy / l * sp * DT; e.still = 0; if (Math.abs(hx) > 2) e.fx = hx > 0 ? 1 : -1; }
+        if (go && e.rootT <= 0) { let l = Math.sqrt(hx * hx + hy * hy) || 1;
+          // 바위를 만나면 한쪽을 정해 돌아간다. 도는 동안 방향을 바꾸지 않아서 제자리에서 떨지 않는다
+          if (RKS.length && !e.u.fly && e.lp <= 0) { let c = null, cd = 1e9; for (const p of RKS) { const x = p.x - e.x, y = p.y - e.y, d = Math.sqrt(x * x + y * y), r = p.a + Math.min(3.5, e.st.sz * .7); if (d < r + 7 && d < cd && l > d - p.a && (x * hx + y * hy) > 0 && Math.abs(x * hy - y * hx) / l < r) { cd = d; c = p; } }
+            if (c) { const x = c.x - e.x, y = c.y - e.y; if (!e.av) { const z = x * hy - y * hx; e.av = Math.abs(z) / l > .4 ? (z > 0 ? 1 : -1) : e.id % 2 ? 1 : -1; } hx = -y * e.av; hy = x * e.av; const r = c.a + Math.min(3.5, e.st.sz * .7); if (cd < r + .5) { hx -= x * .25; hy -= y * .25; } l = Math.sqrt(hx * hx + hy * hy) || 1; } else e.av = 0; }
+          e.x += hx / l * sp * DT; e.y += hy / l * sp * DT; e.still = 0; if (Math.abs(hx) > 2) e.fx = hx > 0 ? 1 : -1; }
         else e.still += DT;
         if (e.rootT > 0) e.rootT -= DT;
       }
@@ -305,12 +340,13 @@ const SIM = (() => {
         }
       }
       for (const e of M) { if (e.x < 3) e.x = 3; else if (e.x > W - 3) e.x = W - 3; if (e.y < 3) e.y = 3; else if (e.y > H - 3) e.y = H - 3; }
+      if (RKS.length) for (const e of M) if (!e.dead && !e.off && !e.u.fly && e.lp <= 0) for (const c of RKS) { const x = e.x - c.x, y = e.y - c.y, r = c.a + Math.min(3.5, e.st.sz * .5), d2 = x * x + y * y; if (d2 < r * r) { const d = Math.sqrt(d2); if (d < .01) e.x += r; else { e.x = c.x + x / d * r; e.y = c.y + y / d * r; } } }
       const k = Math.round(t / DT);
       if (k % 5 === 0) {
         const p = [0, 0], al = [0, 0];
         for (const e of M) if (!e.dead && !e.u.tok) { al[e.side]++; p[e.side] += e.pts * (e.hp / e.mhp * .5 + .5); }
         S.tl.push([t, p[0], p[1]]); if (rec) S.ks.push(S.sq.map(l => l.map(q => q.kill)));
-        const aliveReal = s => al[s] > 0;
+        const aliveReal = s => al[s] > 0 || S.back.some(b => b.side === s);
         if (!aliveReal(0) || !aliveReal(1) || t >= TMAX) {
           S.over = true; S.left = p;
           S.win = !al[0] && !al[1] ? -1 : !al[1] ? 0 : !al[0] ? 1 : p[0] === p[1] ? -1 : p[0] > p[1] ? 0 : 1; ev('end', {});
@@ -319,7 +355,7 @@ const SIM = (() => {
     }
     S.step = step; return S;
   }
-  function run(a, seed) { const S = create(a, seed, false); while (!S.over) S.step(); return S; }
+  function run(a, seed, field = 0) { const S = create(a, seed, false, field); while (!S.over) S.step(); return S; }
   const hash = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
   return { create, run, stats, hash, rng, W, H, DT, TMAX };
 })();

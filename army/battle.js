@@ -5,8 +5,8 @@ const BATTLE = (() => {
   function lookOf(a, q, lead) { const base = { main: LOOK.colors[a.pm] || null, accent: LOOK.colors[a.pa] || null }; if (!lead || !q.look) return base; const l = q.look; return { main: LOOK.colors[l.m] || base.main, accent: LOOK.colors[l.a] || base.accent, head: l.h, back: l.b, face: l.f }; }
   const nameOf = q => q.nm || (q.tier ? TIERS[q.tier].name + ' ' : '') + UNITS[q.u].name;
   /* arms: 계산용 순서의 두 아미. me: 내 아미가 몇 번째인가. 내가 위쪽이면 화면을 뒤집는다. */
-  function start(root, arms, me, seed, done) {
-    const S = SIM.create(arms, seed, true), cv = document.createElement('canvas'), g = cv.getContext('2d'); let k = 1, dpr = 1, raf = 0, dead = false;
+  function start(root, arms, me, seed, field, done) {
+    const S = SIM.create(arms, seed, true, field), cv = document.createElement('canvas'), g = cv.getContext('2d'); let k = 1, dpr = 1, raf = 0, dead = false;
     const stage = root.querySelector('.stage'); stage.prepend(cv);
     const VX = x => (me === 0 ? x : W - x) * k, VY = y => (me === 0 ? y : H - y) * k;
     let ground, still = false, selT = null;
@@ -15,7 +15,8 @@ const BATTLE = (() => {
       ground = document.createElement('canvas'); ground.width = cv.width; ground.height = cv.height; const q = ground.getContext('2d'); q.scale(dpr * k, dpr * k); q.fillStyle = '#d9c190'; q.fillRect(0, 0, W, H);
       const R = SIM.rng(seed); for (let i = 0; i < 34; i++) { q.fillStyle = ['#e4d0a2', '#cfb681', '#d2ba87'][i % 3]; q.beginPath(); q.ellipse(R() * W, R() * H, 3 + R() * 12, 2 + R() * 6, 0, 0, 7); q.fill(); }
       for (let i = 0; i < 16; i++) { const x = R() * W, y = R() * H, z = .8 + R() * 1.6; q.fillStyle = '#a98f62'; q.beginPath(); q.ellipse(x + z * .3, y + z * .3, z * 1.1, z * .7, 0, 0, 7); q.fill(); q.fillStyle = '#c4ab7d'; q.beginPath(); q.ellipse(x, y, z, z * .7, 0, 0, 7); q.fill(); }
-      q.strokeStyle = 'rgba(80,52,30,.22)'; q.lineWidth = .4; q.setLineDash([2, 2]); q.beginPath(); q.moveTo(0, H / 2); q.lineTo(W, H / 2); q.stroke();
+      q.strokeStyle = 'rgba(80,52,30,.22)'; q.lineWidth = .4; q.setLineDash([2, 2]); q.beginPath(); q.moveTo(0, H / 2); q.lineTo(W, H / 2); q.stroke(); q.setLineDash([]);
+      q.setTransform(dpr, 0, 0, dpr, 0, 0); FIELD.paint(q, FIELDS[field], x => x * k, y => y * k, k, k); // 전장은 반 바퀴 돌려도 같은 모양이라 뒤집지 않아도 된다
     }
     size(); const ro = new ResizeObserver(size); ro.observe(stage);
     let acc = 0, last = 0, speed = 1, paused = false, sel = null, fx = [], decal = [], zones = [], noted = {}, snaps = [], evi = 0;
@@ -34,6 +35,7 @@ const BATTLE = (() => {
       else if (e.k === 'hook') fx.push({ k: 'rope', a, x: e.x, y: e.y, l: .4, z: .4 });
       else if (e.k === 'roar') fx.push({ k: 'ring', x: e.x, y: e.y, r: 18, l: .6, z: .6, c: '#fff1c4' });
       else if (e.k === 'gulp') fx.push({ k: 'ring', x: e.x, y: e.y, r: 5, l: .35, z: .35, c: '#ff8aa0' });
+      else if (e.k === 'tide') say((e.side === me ? '내 ' : '상대 ') + UNITS[S.sq[e.side][e.si].u].name + ' 다시 몰려옴', e.side === me);
       else if (e.k === 'raise') { const m = S.m[e.id], i = decal.indexOf(m); if (i >= 0) decal.splice(i, 1); fx.push({ k: 'ring', x: m.x, y: m.y, r: 5, l: .6, z: .6, c: '#a5e07c' }); }
       else if (e.k === 'dig') { fx.push({ k: 'boom', x: e.x, y: e.y, r: 9, l: .5, z: .5, c: '#a98f62' }); const m = S.m[e.id]; note(m, '땅에서 솟음'); }
       else if (e.k === 'zone') zones.push({ x: e.x, y: e.y, r: e.r, end: S.t + e.d, side: e.side });

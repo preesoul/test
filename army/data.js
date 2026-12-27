@@ -23,12 +23,12 @@ const UNITS = {
   scout:  { f: 'mil', cost: 95, n: 2, hp: 220, ar: 4, dm: 6.6, cd: 0.4, rg: 32, sp: 17, sz: 3.2, row: 1, big: 1 },
   tank:   { f: 'mil', cost: 200, n: 1, hp: 550, ar: 9, dm: 33.5, cd: 2.2, rg: 58, sp: 6, sz: 5, row: 0, splash: 5, big: 1 },
   // 초능력자
-  adept:  { f: 'psy', cost: 95, n: 6, hp: 35.5, sh: 28, ar: 0, dm: 8.4, cd: 1.15, rg: 38, sp: 8, sz: 2, row: 1 },
-  blade:  { f: 'psy', cost: 110, n: 3, hp: 131, sh: 84, ar: 1, dm: 32, cd: 0.8, rg: 4, sp: 12, sz: 2, row: 0, pref: 'back', blink: 48 },
-  warder: { f: 'psy', cost: 100, n: 2, hp: 119, sh: 98, ar: 1, dm: 11, cd: 1.2, rg: 30, sp: 8, sz: 2.1, row: 1, guard: 20 },
-  pyro:   { f: 'psy', cost: 110, n: 2, hp: 68, sh: 40, ar: 0, dm: 14.6, cd: 1.7, rg: 34, sp: 8, sz: 2.1, row: 1, splash: 7, dot: 5, pref: 'cluster' },
-  mind:   { f: 'psy', cost: 120, n: 1, hp: 194, sh: 172, ar: 0, dm: 73.5, cd: 2.4, rg: 52, sp: 7, sz: 2.2, row: 2, pref: 'big', stun: 1.8 },
-  colos:  { f: 'psy', cost: 210, n: 1, hp: 540, sh: 310, ar: 5, dm: 33.5, cd: 1.5, rg: 36, sp: 7, sz: 4.8, row: 0, big: 1, splash: 4 },
+  adept:  { f: 'psy', cost: 95, n: 6, hp: 35, sh: 27.5, ar: 0, dm: 8.3, cd: 1.15, rg: 38, sp: 8, sz: 2, row: 1 },
+  blade:  { f: 'psy', cost: 110, n: 3, hp: 129, sh: 83, ar: 1, dm: 31.5, cd: 0.8, rg: 4, sp: 12, sz: 2, row: 0, pref: 'back', blink: 48 },
+  warder: { f: 'psy', cost: 100, n: 2, hp: 118, sh: 97, ar: 1, dm: 10.9, cd: 1.2, rg: 30, sp: 8, sz: 2.1, row: 1, guard: 20 },
+  pyro:   { f: 'psy', cost: 110, n: 2, hp: 67, sh: 39.5, ar: 0, dm: 14.4, cd: 1.7, rg: 34, sp: 8, sz: 2.1, row: 1, splash: 7, dot: 4.9, pref: 'cluster' },
+  mind:   { f: 'psy', cost: 120, n: 1, hp: 191, sh: 169, ar: 0, dm: 72.5, cd: 2.4, rg: 52, sp: 7, sz: 2.2, row: 2, pref: 'big', stun: 1.8 },
+  colos:  { f: 'psy', cost: 210, n: 1, hp: 530, sh: 310, ar: 5, dm: 33, cd: 1.5, rg: 36, sp: 7, sz: 4.8, row: 0, big: 1, splash: 4 },
   // 괴물
   swarm:  { f: 'mon', cost: 70, n: 12, hp: 38.5, ar: 0, dm: 6.6, cd: 0.6, rg: 3, sp: 14, sz: 1.5, row: 0 },
   leaper: { f: 'mon', cost: 95, n: 4, hp: 119, ar: 1, dm: 21.5, cd: 0.8, rg: 4, sp: 15, sz: 2.3, row: 0, pref: 'back', leap: 30 },
@@ -37,12 +37,12 @@ const UNITS = {
   hive:   { f: 'mon', cost: 110, n: 1, hp: 600, ar: 3, dm: 21, cd: 1.5, rg: 20, sp: 5, sz: 3.6, row: 2, spawn: 2.6 },
   beast:  { f: 'mon', cost: 210, n: 1, hp: 1010, ar: 5, dm: 46.5, cd: 1.2, rg: 6, sp: 10, sz: 5.2, row: 0, splash: 5, big: 1 },
   // 지성식물
-  vine:   { f: 'pla', cost: 80, n: 6, hp: 118, ar: 1, dm: 13.7, cd: 1.0, rg: 6, sp: 8, sz: 2.1, row: 0 },
-  thorn:  { f: 'pla', cost: 90, n: 5, hp: 55, ar: 0, dm: 11.2, cd: 1.3, rg: 44, sp: 7, sz: 2.1, row: 2 },
-  spore:  { f: 'pla', cost: 105, n: 3, hp: 102, ar: 0, dm: 8.6, cd: 2.6, rg: 66, sp: 5, sz: 2.4, row: 3, splash: 9, lob: 0.9, dot: 8.1, pref: 'cluster' },
-  root:   { f: 'pla', cost: 100, n: 2, hp: 139, ar: 1, dm: 18.4, cd: 2.4, rg: 42, sp: 6, sz: 2.2, row: 1, splash: 7, rootT: 1.6, pref: 'fast' },
-  bloom:  { f: 'pla', cost: 95, n: 2, hp: 93, ar: 0, heal: 26.5, cd: 1.0, rg: 30, sp: 7, sz: 2.2, row: 2 },
-  treant: { f: 'pla', cost: 210, n: 1, hp: 1000, ar: 5, dm: 44.5, cd: 1.7, rg: 7, sp: 6, sz: 5.4, row: 0, splash: 5, big: 1 },
+  vine:   { f: 'pla', cost: 80, n: 6, hp: 120, ar: 1, dm: 13.9, cd: 1.0, rg: 6, sp: 8, sz: 2.1, row: 0 },
+  thorn:  { f: 'pla', cost: 90, n: 5, hp: 56, ar: 0, dm: 11.4, cd: 1.3, rg: 44, sp: 7, sz: 2.1, row: 2 },
+  spore:  { f: 'pla', cost: 105, n: 3, hp: 104, ar: 0, dm: 8.8, cd: 2.6, rg: 66, sp: 5, sz: 2.4, row: 3, splash: 9, lob: 0.9, dot: 8.3, pref: 'cluster' },
+  root:   { f: 'pla', cost: 100, n: 2, hp: 141, ar: 1, dm: 18.7, cd: 2.4, rg: 42, sp: 6, sz: 2.2, row: 1, splash: 7, rootT: 1.6, pref: 'fast' },
+  bloom:  { f: 'pla', cost: 95, n: 2, hp: 95, ar: 0, heal: 27, cd: 1.0, rg: 30, sp: 7, sz: 2.2, row: 2 },
+  treant: { f: 'pla', cost: 210, n: 1, hp: 1020, ar: 5, dm: 45.5, cd: 1.7, rg: 7, sp: 6, sz: 5.4, row: 0, splash: 5, big: 1 },
   // 2판에서 늘린 유닛. 하나마다 다른 유닛에는 없는 재주가 있다
   flamer: { f: 'mil', cost: 95, n: 3, hp: 113, ar: 2, dm: 8.1, cd: 0.5, rg: 15, sp: 9, sz: 2.2, row: 0, cone: 1, pure: 1, dot: 3.5 },
   sniper: { f: 'mil', cost: 105, n: 2, hp: 28.5, ar: 0, dm: 57.5, cd: 5, rg: 80, sp: 6, sz: 2, row: 3, pref: 'value', pen: 0.3 },
@@ -50,27 +50,27 @@ const UNITS = {
   drone:  { f: 'mil', cost: 90, n: 6, hp: 30.5, ar: 0, dm: 65, cd: 1.0, rg: 3, sp: 19, sz: 1.6, row: 2, fly: 1, boom: 1, splash: 7, pref: 'cluster' },
   spotter:{ f: 'mil', cost: 90, n: 2, hp: 72, ar: 1, dm: 9.6, cd: 1.4, rg: 58, sp: 8, sz: 2, row: 2, mark: 0.3, pref: 'big' },
   heli:   { f: 'mil', cost: 200, n: 1, hp: 590, ar: 3, dm: 31.5, cd: 0.75, rg: 38, sp: 13, sz: 4.4, row: 2, fly: 1, big: 1, kite: 18, splash: 3 },
-  mirage: { f: 'psy', cost: 105, n: 2, hp: 71, sh: 50, ar: 0, dm: 11, cd: 1.3, rg: 34, sp: 8, sz: 2.1, row: 2, decoy: 9 },
-  grav:   { f: 'psy', cost: 120, n: 1, hp: 270, sh: 196, ar: 0, dm: 32, cd: 3.4, rg: 52, sp: 7, sz: 2.2, row: 2, splash: 13, pull: 0.6, pref: 'cluster' },
-  chrono: { f: 'psy', cost: 110, n: 2, hp: 137, sh: 95, ar: 0, dm: 15.1, cd: 1.2, rg: 32, sp: 8, sz: 2.1, row: 1, haste: 0.22 },
-  storm:  { f: 'psy', cost: 115, n: 3, hp: 47, sh: 35.5, ar: 0, dm: 13.2, cd: 1.6, rg: 34, sp: 10, sz: 2.1, row: 1, fly: 1, chain: 4 },
-  beam:   { f: 'psy', cost: 110, n: 2, hp: 98, sh: 69, ar: 0, dm: 5, cd: 0.35, rg: 38, sp: 7, sz: 2.1, row: 2, ramp: 5, pure: 1, pref: 'big' },
-  puppet: { f: 'psy', cost: 125, n: 1, hp: 210, sh: 181, ar: 0, dm: 23, cd: 3.2, rg: 50, sp: 7, sz: 2.2, row: 3, charm: 4.4, pref: 'value' },
+  mirage: { f: 'psy', cost: 105, n: 2, hp: 70, sh: 49.5, ar: 0, dm: 10.9, cd: 1.3, rg: 34, sp: 8, sz: 2.1, row: 2, decoy: 9 },
+  grav:   { f: 'psy', cost: 120, n: 1, hp: 270, sh: 193, ar: 0, dm: 31.5, cd: 3.4, rg: 52, sp: 7, sz: 2.2, row: 2, splash: 13, pull: 0.6, pref: 'cluster' },
+  chrono: { f: 'psy', cost: 110, n: 2, hp: 135, sh: 94, ar: 0, dm: 14.9, cd: 1.2, rg: 32, sp: 8, sz: 2.1, row: 1, haste: 0.22 },
+  storm:  { f: 'psy', cost: 115, n: 3, hp: 46.5, sh: 35, ar: 0, dm: 13, cd: 1.6, rg: 34, sp: 10, sz: 2.1, row: 1, fly: 1, chain: 4 },
+  beam:   { f: 'psy', cost: 110, n: 2, hp: 97, sh: 68, ar: 0, dm: 4.9, cd: 0.35, rg: 38, sp: 7, sz: 2.1, row: 2, ramp: 5, pure: 1, pref: 'big' },
+  puppet: { f: 'psy', cost: 125, n: 1, hp: 210, sh: 178, ar: 0, dm: 22.5, cd: 3.2, rg: 50, sp: 7, sz: 2.2, row: 3, charm: 4.4, pref: 'value' },
   burrow: { f: 'mon', cost: 120, n: 2, hp: 199, ar: 3, dm: 23.5, cd: 0.9, rg: 4, sp: 11, sz: 3, row: 0, dig: 6 },
   gulper: { f: 'mon', cost: 135, n: 1, hp: 610, ar: 3, dm: 27.5, cd: 1.1, rg: 5, sp: 9, sz: 4.2, row: 0, big: 1, gulp: 5 },
   wing:   { f: 'mon', cost: 100, n: 4, hp: 69, ar: 1, dm: 44.5, cd: 2.4, rg: 4, sp: 19, sz: 2.3, row: 1, fly: 1, swoop: 1, pref: 'back' },
   hook:   { f: 'mon', cost: 120, n: 1, hp: 580, ar: 2, dm: 33.5, cd: 1.1, rg: 8, sp: 6, sz: 3.6, row: 1, hook: 5 },
   para:   { f: 'mon', cost: 100, n: 4, hp: 52, ar: 1, dm: 7.5, cd: 1.3, rg: 38, sp: 8, sz: 2.1, row: 1, infect: 6 },
   howler: { f: 'mon', cost: 110, n: 1, hp: 620, ar: 2, dm: 27.5, cd: 1.0, rg: 5, sp: 9, sz: 3.6, row: 0, fear: 5 },
-  bramble:{ f: 'pla', cost: 100, n: 2, hp: 188, ar: 1, dm: 10.6, cd: 2.6, rg: 50, sp: 5, sz: 2.4, row: 2, lob: 0.7, splash: 4, zone: 6 },
-  sun:    { f: 'pla', cost: 130, n: 1, hp: 230, ar: 0, dm: 68, cd: 5, rg: 120, sp: 4, sz: 2.8, row: 3, line: 3 },
-  trap:   { f: 'pla', cost: 100, n: 3, hp: 192, ar: 1, dm: 36.5, cd: 1.6, rg: 5, sp: 7, sz: 2.8, row: 0, hide: 1, rootB: 1.2 },
-  mycel:  { f: 'pla', cost: 105, n: 2, hp: 270, ar: 0, dm: 14.2, cd: 1.6, rg: 28, sp: 6, sz: 2.4, row: 1, link: 0.3 },
-  puff:   { f: 'pla', cost: 95, n: 4, hp: 87, ar: 0, dm: 33.5, cd: 1.9, rg: 4, sp: 14, sz: 2.2, row: 1, fly: 1, splash: 6, pref: 'cluster' },
+  bramble:{ f: 'pla', cost: 100, n: 2, hp: 192, ar: 1, dm: 10.8, cd: 2.6, rg: 50, sp: 5, sz: 2.4, row: 2, lob: 0.7, splash: 4, zone: 6 },
+  sun:    { f: 'pla', cost: 130, n: 1, hp: 230, ar: 0, dm: 69, cd: 5, rg: 120, sp: 4, sz: 2.8, row: 3, line: 3 },
+  trap:   { f: 'pla', cost: 100, n: 3, hp: 196, ar: 1, dm: 37.5, cd: 1.6, rg: 5, sp: 7, sz: 2.8, row: 0, hide: 1, rootB: 1.2 },
+  mycel:  { f: 'pla', cost: 105, n: 2, hp: 270, ar: 0, dm: 14.4, cd: 1.6, rg: 28, sp: 6, sz: 2.4, row: 1, link: 0.3 },
+  puff:   { f: 'pla', cost: 95, n: 4, hp: 89, ar: 0, dm: 34.5, cd: 1.9, rg: 4, sp: 14, sz: 2.2, row: 1, fly: 1, splash: 6, pref: 'cluster' },
   sprout: { f: 'pla', cost: 115, n: 1, hp: 330, ar: 0, dm: 22.5, cd: 1.4, rg: 34, sp: 6, sz: 2.6, row: 3, raise: 2.3 },
   // 소환물
   gun:    { f: 'mil', tok: 1, cost: 26, n: 1, hp: 152, ar: 3, dm: 7.6, cd: 0.4, rg: 40, sp: 0, sz: 2.2, row: 1 },
-  ghost:  { f: 'psy', tok: 1, cost: 8, n: 1, hp: 44.5, ar: 0, dm: 0, cd: 1, rg: 20, sp: 8, sz: 2, row: 0, taunt: 1 },
+  ghost:  { f: 'psy', tok: 1, cost: 8, n: 1, hp: 44, ar: 0, dm: 0, cd: 1, rg: 20, sp: 8, sz: 2, row: 0, taunt: 1 },
 };
 /* 상점에 나오는 유닛만, 종족별로 */
 const SHOP = f => Object.keys(UNITS).filter(u => UNITS[u].f === f && !UNITS[u].tok);
@@ -108,14 +108,47 @@ const AURAS = {
   dread:  { cost: 40 },
   summon: { cost: 45 },
 };
+/* 디태치먼트: 종족마다 셋. 아미에 하나를 골라 싸우는 방식을 바꾼다. 효과는 sim.js 가 이 수치를 읽어 계산한다.
+   아미 코드가 순서 번호로 적으므로 새 것은 맨 끝에 붙인다. 종족의 첫 줄이 기본값이고, 옛 저장과 옛 코드는 기본값을 쓴다. */
+const DETS = {
+  base:   { f: 'mil', rg: .15, def: .15 },             // 멈춰 쏘는 동안 사거리와 방어
+  armor:  { f: 'mil', sp: .25, r: 16, cov: .4 },       // 차량은 움직여도 거치 사격, 곁의 보병을 가려 줌
+  focus:  { f: 'mil', per: .06, max: 5 },              // 여러 부대가 한 적을 쏠수록 세짐
+  veil:   { f: 'psy', rate: .15 },                     // 보호막이 남아 있는 동안 공격 속도
+  slip:   { f: 'psy', at: .3, back: 16, sh: 0, rest: 1.5 },      // 위험하면 한 번 뒤로 순간이동
+  choir:  { f: 'psy', time: .35, dmg: .3 },            // 묶는 시간과 묶인 적이 받는 피해
+  tide:   { f: 'mon', wait: 7, part: .5 },             // 전멸한 떼가 절반으로 다시 옴
+  tunnel: { f: 'mon', at: 5, arm: 4 },                         // 우회 부대가 땅굴로 감
+  apex:   { f: 'mon', heal: .06, up: .05, max: .4 },   // 큰 괴물이 잡을수록 강해짐
+  spread: { f: 'pla', t: 6, r: 7, dps: 11 },            // 쓰러진 자리에 가시밭
+  deep:   { f: 'pla', regen: 3, def: .15 },             // 제자리에서 버티면 재생과 방어
+  walk:   { f: 'pla', sp: .55, hold: 2.2 },             // 빨리 걷고 처음 때린 적을 묶음
+};
+const detsOf = f => Object.keys(DETS).filter(d => DETS[d].f === f);
+
+/* 전장. 판은 가로 110, 세로 180. 한쪽 절반만 적으면 판을 반 바퀴 돌린 자리에 똑같은 것이 놓여서 두 쪽이 언제나 같은 조건이다.
+   ruin(폐허): 안에 있는 작은 유닛은 원거리 피해를 덜 받고, 큰 유닛은 느려진다.  rock(바위): 못 지나가고 직선 사격을 막는다.  mire(늪): 느려진다.  비행 유닛은 셋 다 무시한다.
+   순서 번호로 정해지므로 새 전장은 맨 끝에 붙인다. */
+const GROUND = { cover: .3, big: .7, mire: .6 };
+const cell_ = (c, r) => ['ruin', 11 + c * 22, 118 + r * 15, 20, 13];
+const FIELDS = [
+  { id: 'open', half: [cell_(1, 1), cell_(4, 2), ['ruin', 55, 90, 20, 13]] },
+  { id: 'twin', half: [['rock', 28, 90, 8], cell_(2, 0), cell_(0, 2), cell_(4, 1)] },
+  { id: 'town', half: [cell_(0, 0), cell_(3, 0), cell_(2, 2), ['ruin', 22, 91, 18, 13], ['ruin', 55, 90, 14, 12]] },
+  { id: 'marsh', half: [['mire', 55, 90, 32, 10], cell_(1, 0), cell_(4, 1)] },
+  { id: 'pass', half: [['rock', 55, 90, 9], ['rock', 20, 85, 7], cell_(1, 1), cell_(3, 0)] },
+  { id: 'ford', half: [['mire', 24, 96, 17, 9], ['rock', 45, 81, 6], cell_(2, 1), cell_(0, 3), cell_(4, 0)] },
+];
+for (const m of FIELDS) { m.p = []; for (const [k, x, y, a, b] of m.half) for (const s of x === 55 && y === 90 ? [0] : [0, 1]) m.p.push({ k, x: s ? 110 - x : x, y: s ? 180 - y : y, a, b: b || a }); }
+
 const LOOK = {
   colors: ['#c8443c', '#e8873a', '#edc84b', '#7d8a55', '#4f9a4e', '#2f8f8a', '#4c8fd0', '#6a63c9', '#9a4fb0', '#e27aa6', '#8a5a3c', '#3b3a45', '#8f949e', '#f1ece0'],
 };
 
 /* 이름과 설명은 text.js 에서 가져온다 */
 const TX = typeof module !== 'undefined' ? require('./text.js').TEXT : TEXT;
-for (const [o, t] of [[FACTIONS, TX.factions], [UNITS, TX.units], [ORDERS, TX.orders], [TIERS, TX.tiers], [TRAITS, TX.traits], [AURAS, TX.auras]]) for (const k in o) Object.assign(o[k], { name: k, desc: '' }, t[k]);
-Object.assign(LOOK, TX.look);
+for (const [o, t] of [[FACTIONS, TX.factions], [UNITS, TX.units], [ORDERS, TX.orders], [TIERS, TX.tiers], [TRAITS, TX.traits], [AURAS, TX.auras], [DETS, TX.dets]]) for (const k in o) Object.assign(o[k], { name: k, desc: '' }, t[k]);
+Object.assign(LOOK, TX.look); for (const m of FIELDS) Object.assign(m, { name: m.id, desc: '' }, TX.fields[m.id]);
 
 const r5 = x => Math.max(5, Math.round(x / 5) * 5);
 /* 특성은 겹칠수록 서로 곱해져서 세진다. 그래서 둘째는 25%, 셋째는 50% 비싸다. i: 몇 번째 특성인가 */
@@ -131,6 +164,7 @@ const armyCost = a => a.sq.reduce((s, q) => s + squadCost(q), 0);
 function armyErrors(a) {
   const e = [], cells = new Set();
   if (!FACTIONS[a.f]) return ['모르는 종족'];
+  if (a.d && (!DETS[a.d] || DETS[a.d].f !== a.f)) return ['종족에 없는 디태치먼트'];
   for (const q of a.sq) {
     if (!UNITS[q.u] || UNITS[q.u].tok || UNITS[q.u].f !== a.f) return ['종족에 없는 유닛'];
     if (a.sq.filter(o => o.u === q.u).length > SAME && !e.some(x => x.includes(UNITS[q.u].name))) e.push('같은 유닛은 ' + SAME + '개까지 (' + UNITS[q.u].name + ')');
@@ -143,4 +177,18 @@ function armyErrors(a) {
   if (!a.sq.length) e.push('유닛이 없음');
   return e;
 }
-if (typeof module !== 'undefined') module.exports = { SHOP, STACK, LIMIT, SAME, UPCAP, upCost, COLS, ROWS, FACTIONS, UNITS, ORDERS, TIERS, TRAITS, AURAS, LOOK, r5, traitCost, squadCost, armyCost, armyErrors };
+/* 남은 점수를 딱 맞게 채운다: 남은 칸과 '같은 유닛 셋' 규칙 안에서 합이 남은 점수에 가장 가까운 유닛 묶음을 찾는다. R: 0과 1 사이 난수 */
+function topUp(a, R, pool = SHOP(a.f)) {
+  const left = LIMIT - armyCost(a), free = COLS * ROWS - a.sq.length, cap = {}; for (const u of pool) cap[u] = SAME - a.sq.filter(q => q.u === u).length;
+  const ord = pool.map(u => [R(), u]).sort((x, y) => x[0] - y[0]).map(x => x[1]); let best = null, bs = -1, n = 0;
+  const go = (i, sum, set) => { if (sum > bs) { bs = sum; best = set.slice(); } if (bs === left || n++ > 4000) return; if (set.length >= free) return; for (let j = i; j < ord.length; j++) { const u = ord[j], c = UNITS[u].cost; if (sum + c > left || set.filter(x => x === u).length >= cap[u]) continue; set.push(u); go(j, sum + c, set); set.pop(); if (bs === left) return; } };
+  go(0, 0, []); return { add: best || [], left: left - Math.max(0, bs) };
+}
+/* 아미를 LIMIT 에 가깝게(10점 이내) 채운다. add(u): 유닛 하나를 놓는 함수, keep: 앞에서부터 건드리지 않을 부대 수. 안 맞으면 뒤에 놓은 기본 유닛을 하나씩 빼고 다시 맞춘다 */
+function complete(a, R, add, keep = 0) {
+  for (let i = 0; i < 16; i++) {
+    const t = topUp(a, R); if (t.left <= 10 || i === 15) { t.add.forEach(add); return; }
+    const c = a.sq.map((q, j) => j).filter(j => j >= keep && !a.sq[j].tier); if (!c.length) { t.add.forEach(add); return; } a.sq.splice(c[(R() * c.length) | 0], 1);
+  }
+}
+if (typeof module !== 'undefined') module.exports = { complete, DETS, detsOf, GROUND, FIELDS, topUp, SHOP, STACK, LIMIT, SAME, UPCAP, upCost, COLS, ROWS, FACTIONS, UNITS, ORDERS, TIERS, TRAITS, AURAS, LOOK, r5, traitCost, squadCost, armyCost, armyErrors };

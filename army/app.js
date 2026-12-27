@@ -2,7 +2,7 @@
 {
   const app = document.getElementById('app'), sheet = document.getElementById('sheet'), veil = document.getElementById('veil');
   const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';'), cl = o => JSON.parse(JSON.stringify(o));
-  const FK = Object.keys(FACTIONS), UK = Object.keys(UNITS), OK_ = Object.keys(ORDERS), TK = Object.keys(TIERS), RK = Object.keys(TRAITS), AK = Object.keys(AURAS);
+  const FK = Object.keys(FACTIONS), UK = Object.keys(UNITS), OK_ = Object.keys(ORDERS), TK = Object.keys(TIERS), RK = Object.keys(TRAITS), AK = Object.keys(AURAS), DK = Object.keys(DETS);
   const ofF = SHOP;
   const IC = { adv: '<path d="M9 16V3M4 8l5-5 5 5"/>', hold: '<path d="M9 2l6 2v5c0 4-3 6-6 7-3-1-6-3-6-7V4z"/>', flank: '<path d="M4 16V9a5 5 0 0 1 10 0v5M10.500 11L14 14.500 17 11"/>' };
   const ic = k => '<svg class="ic" viewBox="0 0 18 18" aria-hidden="true">' + IC[k] + '</svg>';
@@ -15,7 +15,7 @@
      myarmy.draft: 지금 만지는 아미(자동 저장)   myarmy.saves: 저장함 */
   const K_DRAFT = 'myarmy.draft', K_SAVES = 'myarmy.saves', K_OLD = 'ownarmy.v1', MAXSAVE = 60;
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-  const blank = f => ({ f, name: FACTIONS[f].name + ' 아미', pm: -1, pa: -1, sq: [] });
+  const blank = f => ({ f, name: FACTIONS[f].name + ' 아미', pm: -1, pa: -1, d: detsOf(f)[0], k: Math.floor(Math.random() * 60), sq: [] }); // k: 전장을 정할 때 쓰는 번호
   const own = (o, k) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
   const str = v => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, '').slice(0, 14);
   /* 밖에서 온 아미(저장, 코드)는 모두 여기를 지난다. 아는 칸만 옮겨 담고, 모르는 값이면 던진다. */
@@ -23,6 +23,7 @@
     const int = (v, lo, hi) => { if (!Number.isInteger(v) || v < lo || v > hi) throw 0; return v; }, nc = LOOK.colors.length - 1;
     if (!x || !own(FACTIONS, x.f) || !Array.isArray(x.sq) || x.sq.length > COLS * ROWS) throw 0;
     const a = blank(x.f), pool = SHOP(x.f), used = new Set(); a.name = str(x.name).trim() || a.name; a.pm = int(x.pm, -1, nc); a.pa = int(x.pa, -1, nc);
+    if (x.d != null) { if (!own(DETS, x.d) || DETS[x.d].f !== x.f) throw 0; a.d = x.d; } a.k = x.k == null ? SIM.hash(a.name) % 60 : int(x.k, 0, 59); // 옛 저장과 옛 코드에는 둘 다 없다
     a.sq = x.sq.map(r => {
       if (!pool.includes(r.u) || !own(ORDERS, r.ord)) throw 0;
       const q = { u: r.u, cell: int(r.cell, 0, COLS * ROWS - 1), ord: r.ord }; if (used.has(q.cell)) throw 0; used.add(q.cell);
@@ -43,11 +44,15 @@
   const putSaves = l => write(K_SAVES, { v: 2, list: l });
   let D = null, hist = [], draftOk = true;
   const cur = () => D.a;
-  const keepDraft = () => { draftOk = write(K_DRAFT, { v: 2, a: D.a, from: D.from }); };
-  const edit = fn => { hist.push(JSON.stringify(D.a)); if (hist.length > 60) hist.shift(); fn(D.a); keepDraft(); };
+  const drafts = {}; // 종족마다 만지던 아미를 따로 둔다
+  const keepDraft = () => { drafts[D.a.f] = D; const by = {}; for (const f of FK) if (drafts[f]) by[f] = { a: drafts[f].a, from: drafts[f].from, sample: drafts[f].sample }; draftOk = write(K_DRAFT, { v: 3, cur: D.a.f, by }); };
+  const edit = fn => { hist.push(JSON.stringify(D.a)); if (hist.length > 60) hist.shift(); fn(D.a); D.sample = false; keepDraft(); };
   const same = (a, b) => JSON.stringify(tidy(a)) === JSON.stringify(tidy(b));
   const slot = () => D.from ? saves().find(s => s.id === D.from) : null;
   const dirty = () => { const s = slot(); return s ? !same(s.a, D.a) : D.a.sq.length > 0 && !D.sample; };
+  const sampleOf = f => tidy(SAMPLES.find(s => s.f === f));
+  /* 종족 바꾸기: 지금 아미는 그 종족 자리에 그대로 남고, 고른 종족에서 만지던 아미(없으면 견본)가 열린다 */
+  function toFaction(f) { if (drafts[f]) { D = drafts[f]; hist = []; moving = null; keepDraft(); } else open_(sampleOf(f), null, true); }
   const open_ = (a, from, sample) => { D = { a: cl(a), from: from || null, sample: !!sample }; delete D.a.memo; hist = []; moving = null; keepDraft(); };
   /* 저장: 저장함에서 연 아미면 그 자리에 덮어쓰고, 아니면 새 칸에 넣는다 */
   function store(asNew) {
@@ -61,22 +66,24 @@
   /* 아미 코드: 이름과 겉모습까지 담는다 */
   const b64 = s => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const un64 = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)));
-  const pack = a => [FK.indexOf(a.f), a.name, a.pm, a.pa, a.sq.map(q => { const r = [UK.indexOf(q.u), q.cell, OK_.indexOf(q.ord)]; if (q.tier) { const l = q.look || {}; r.push(TK.indexOf(q.tier), (q.tr || []).map(t => RK.indexOf(t)), AK.indexOf(q.aura), q.nm || '', [l.m ?? -1, l.a ?? -1, l.h | 0, l.b | 0, l.f | 0, l.s ?? 1]); } return r; })];
-  const encode = a => { const p = b64(JSON.stringify(pack(a))); return 'ARMY2.' + p + '.' + (SIM.hash(p) % 46656).toString(36); };
+  const pack = a => [FK.indexOf(a.f), a.name, a.pm, a.pa, a.sq.map(q => { const r = [UK.indexOf(q.u), q.cell, OK_.indexOf(q.ord)]; if (q.tier) { const l = q.look || {}; r.push(TK.indexOf(q.tier), (q.tr || []).map(t => RK.indexOf(t)), AK.indexOf(q.aura), q.nm || '', [l.m ?? -1, l.a ?? -1, l.h | 0, l.b | 0, l.f | 0, l.s ?? 1]); } return r; }), DK.indexOf(a.d), a.k];
+  const encode = a => { const p = b64(JSON.stringify(pack(a))); return 'ARMY3.' + p + '.' + (SIM.hash(p) % 46656).toString(36); };
   function decode(t) {
-    const m = /ARMY([12])\.([\w-]{1,4000})\.([0-9a-z]+)/.exec(String(t).slice(0, 9000).replace(/\s+/g, '')); if (!m) throw '아미 코드가 아니에요. ARMY 로 시작하는 글을 통째로 붙여 주세요.';
+    const m = /ARMY([123])\.([\w-]{1,4000})\.([0-9a-z]+)/.exec(String(t).slice(0, 9000).replace(/\s+/g, '')); if (!m) throw '아미 코드가 아니에요. ARMY 로 시작하는 글을 통째로 붙여 주세요.';
     if ((SIM.hash(m[2]) % 46656).toString(36) !== m[3]) throw '코드가 중간에 잘렸거나 바뀌었어요. 다시 복사해 주세요.';
     try {
       const at = (l, i) => { if (!Number.isInteger(i) || i < 0 || i >= l.length) throw 0; return l[i]; }, old = m[1] === '1';
-      const [f, name, pm, pa, sq] = JSON.parse(un64(m[2])); if (!Array.isArray(sq) || sq.length > COLS * ROWS) throw 0;
-      const x = { f: at(FK, f), name, pm, pa, sq: sq.map(r => { const q = { u: at(UK, r[0]), cell: r[1], ord: at(OK_, r[2]) }; if (old && !(r[1] < 12)) throw 0; if (r.length > 3) { q.tier = at(TK, r[3]); q.tr = r[4].map(i => at(RK, i)); if (r[5] !== -1) q.aura = at(AK, r[5]); q.nm = r[6]; const l = r[7]; q.look = { m: l[0], a: l[1], h: l[2], b: l[3], f: l[4], s: l[5] }; } return q; }) };
+      const [f, name, pm, pa, sq, d, k] = JSON.parse(un64(m[2])); if (!Array.isArray(sq) || sq.length > COLS * ROWS) throw 0;
+      const x = { f: at(FK, f), name, pm, pa, ...(m[1] === '3' ? { d: at(DK, d), k } : {}), sq: sq.map(r => { const q = { u: at(UK, r[0]), cell: r[1], ord: at(OK_, r[2]) }; if (old && !(r[1] < 12)) throw 0; if (r.length > 3) { q.tier = at(TK, r[3]); q.tr = r[4].map(i => at(RK, i)); if (r[5] !== -1) q.aura = at(AK, r[5]); q.nm = r[6]; const l = r[7]; q.look = { m: l[0], a: l[1], h: l[2], b: l[3], f: l[4], s: l[5] }; } return q; }) };
       const a = tidy(old ? from43(x) : x), e = armyErrors(a); if (e.length) throw '규칙에 안 맞는 아미예요: ' + e[0]; return a;
     } catch (e) { throw typeof e === 'string' ? e : '이 코드는 읽을 수 없어요.'; }
   }
   /* 전투에 영향을 주는 것만 모은 글. 같은 두 아미면 누가 돌려도 같은 순서와 같은 난수가 나온다. */
-  const core = a => a.f + '|' + a.sq.slice().sort((x, y) => x.cell - y.cell).map(q => [q.u, q.cell, q.ord, q.tier || '', (q.tr || []).slice().sort().join('+'), q.aura || ''].join()).join('|');
+  const core = a => a.f + '|' + a.d + '|' + a.sq.slice().sort((x, y) => x.cell - y.cell).map(q => [q.u, q.cell, q.ord, q.tier || '', (q.tr || []).slice().sort().join('+'), q.aura || ''].join()).join('|');
   const norm = a => { const c = cl(a); c.sq.sort((x, y) => x.cell - y.cell); return c; };
-  function setup(mine, foe, round) { const a = core(mine), b = core(foe), first = a <= b; return { arms: first ? [norm(mine), norm(foe)] : [norm(foe), norm(mine)], me: first ? 0 : 1, seed: SIM.hash((first ? a + '#' + b : b + '#' + a) + '#' + round) }; }
+  /* 전장: 직접 고르지 않았으면 두 아미의 번호를 더해 정한다. 더하기라서 누가 돌려도 같고, 유닛을 바꿔도 전장은 안 바뀐다 */
+  let fsel = null; const fieldOf = (a, b) => fsel ?? (a.k + b.k) % FIELDS.length;
+  function setup(mine, foe, round, field = (mine.k + foe.k) % FIELDS.length) { const a = core(mine), b = core(foe), first = a <= b; return { arms: first ? [norm(mine), norm(foe)] : [norm(foe), norm(mine)], me: first ? 0 : 1, field, seed: SIM.hash((first ? a + '#' + b : b + '#' + a) + '#' + round + '#' + FIELDS[field].id) }; }
 
   /* 그림 조각 */
   function mini(u, look, px, cls) { const d = Math.min(3, devicePixelRatio || 1), s = ART.sprite(u, look, Math.round(px * d)), W_ = s.w * .46, H_ = s.h * .92, c = document.createElement('canvas'); c.width = s.w; c.height = s.h; c.getContext('2d').drawImage(s.cut, W_ - s.cx, H_ - s.cy); c.style.width = s.w / d + 'px'; c.style.height = s.h / d + 'px'; if (cls) c.className = cls; return c; }
@@ -86,32 +93,72 @@
 
   let scr = 'build', moving = null, foe = null, foeTab = 'pre', lastRes = null, showFoe = false, live = null, round = 1;
   const go = s => { scr = s; closeSheet(); render(); scrollTo(0, 0); };
-  function render() { if (live) { live.stop(); live = null; } ({ build, foes, fight, result })[scr](); }
+  function render() { if (live) { live.stop(); live = null; } ({ start, build, foes, fight, result })[scr](); }
+
+  /* ───────── 처음: 종족 고르기 ───────── */
+  const TOP = { mil: 'tank', psy: 'colos', mon: 'beast', pla: 'treant' }, face = (f, px) => mini(TOP[f], {}, px * fit(TOP[f]));
+  function start() {
+    app.innerHTML = `<div class="wrap"><h1 class="tt">${esc(TEXT.title)}</h1><p class="mut" style="margin:4px 0 14px">종족을 고르세요. 언제든 바꿀 수 있어요.</p><div class="races"></div></div>`;
+    for (const f of FK) { const b = document.createElement('button'); b.innerHTML = `<span class="stand"></span><span><b>${FACTIONS[f].name}</b><small>${FACTIONS[f].trait}: ${FACTIONS[f].desc}</small></span>`; b.firstChild.append(...SHOP(f).filter(u => u !== TOP[f]).slice(0, 2).map(u => mini(u, {}, 42 * fit(u)))); b.firstChild.insertBefore(face(f, 58), b.firstChild.lastChild); b.onclick = () => { toFaction(f); go('build'); }; app.querySelector('.races').append(b); }
+  }
 
   /* ───────── 편성 ───────── */
   function build() {
-    const a = cur(), c = armyCost(a), up = upCost(a), er = armyErrors(a), used = a.sq.length;
-    app.innerHTML = `<div class="wrap"><div class="top"><input id="nm" maxlength="14" aria-label="아미 이름" value="${esc(a.name)}"><button id="sv" class="${dirty() ? 'go' : 'quiet'}">저장</button><button class="quiet" id="box">저장함</button></div>
+    const a = cur(), c = armyCost(a), up = upCost(a), er = armyErrors(a), used = a.sq.length, fi = fieldOf(a, foe), again = lastRes && lastRes.foe === foe;
+    app.innerHTML = `<div class="wrap"><div class="race" role="group" aria-label="종족">${FK.map(f => `<button data-race="${f}" class="${a.f === f ? 'on' : ''}" aria-pressed="${a.f === f}"><span></span>${FACTIONS[f].name}</button>`).join('')}</div>
+    <div class="top"><input id="nm" maxlength="14" aria-label="아미 이름" value="${esc(a.name)}"><button id="sv" class="${dirty() ? 'go' : 'quiet'}">저장</button><button class="quiet" id="box">저장함</button></div>
     <p class="mut" id="st8">${!draftOk ? '이 브라우저는 저장이 막혀 있어요. 아미 코드로 보관해 주세요.' : dirty() ? (D.from ? '저장 안 한 변경이 있어요.' : '아직 저장함에 없는 아미예요.') : D.sample ? '견본 아미예요. 마음대로 고쳐 보세요.' : D.from ? '저장된 아미예요.' : ''}</p>
     <div class="meters"><div class="meter ${c > LIMIT ? 'over' : ''}"><b>${c}</b> / ${LIMIT}점<div class="bar"><i style="width:${Math.min(100, c / LIMIT * 100)}%"></i></div></div><div class="meter ${up > UPCAP.v ? 'over' : ''}"><b>${up}</b> / ${UPCAP.v} 개량<div class="bar"><i style="width:${Math.min(100, up / UPCAP.v * 100)}%"></i></div></div></div>
-    <div class="mat"><div class="dir"><span>▲ 적이 있는 쪽, 앞줄</span><span>${moving !== null ? '옮길 칸을 누르세요' : used ? '' : '빈칸을 눌러 배치'}</span></div><div class="cells"></div></div>
+    <div class="picks"><button id="det"><small>디태치먼트</small><b>${DETS[a.d].name}</b></button><button id="fld"><span id="th"></span><span><small>전장</small><b>${FIELDS[fi].name}</b></span></button></div>
+    <p class="mut" style="margin:0 0 10px">${DETS[a.d].desc}</p>
+    <div class="mat"><div class="dir"><span>▲ 적이 있는 쪽</span><span>${moving !== null ? '옮길 칸을 누르세요' : used ? '유닛을 끌면 자리가 바뀌어요' : '빈칸을 눌러 배치'}</span></div><div class="mid"></div><div class="cells"></div></div>
     <div class="row" style="margin-top:12px"><button class="quiet" id="undo" ${hist.length ? '' : 'disabled'}>되돌리기</button><button class="quiet" id="paint">아미 색칠</button><button class="quiet" id="rnd">무작위로 채우기</button></div>
     <p class="mut" style="margin-top:14px"><b style="color:var(--ink)">${FACTIONS[a.f].name}의 특성, ${FACTIONS[a.f].trait}.</b> ${FACTIONS[a.f].desc} 유닛을 누르면 엘리트나 보스로 키울 수 있어요.</p>
     ${er.length && used ? `<p class="bad" style="margin-top:10px">${er.map(esc).join(', ')}</p>` : ''}</div>
-    <div class="dock"><div>${foe && lastRes ? `<button class="quiet" id="toF">상대 바꾸기</button><button class="go grow" id="again" ${er.length ? 'disabled' : ''}>${esc(josa(foe.name, '과', '와'))} 재대결</button>` : `<button class="go grow" id="toF" ${er.length ? 'disabled' : ''}>싸울 상대 고르기</button>`}</div></div>`;
-    const cells = app.querySelector('.cells');
+    <div class="dock"><div>${foe ? `<button class="quiet" id="toF">상대 바꾸기</button><button class="go grow" id="again" ${er.length ? 'disabled' : ''}>${esc(josa(foe.name, '과', '와'))} ${again ? '재대결' : '전투'}</button>` : ''}</div></div>`;
+    const cells = app.querySelector('.cells'); app.querySelectorAll('[data-race]').forEach(b => { b.firstChild.append(face(b.dataset.race, 37)); b.onclick = () => { if (b.dataset.race !== D.a.f) { toFaction(b.dataset.race); build(); } }; });
+    app.querySelector('#th').append(FIELD.thumb(fi, 27)); app.querySelector('#det').onclick = dets; app.querySelector('#fld').onclick = fields;
     for (let i = 0; i < COLS * ROWS; i++) {
-      const q = a.sq.find(x => x.cell === i), b = document.createElement('button'); b.className = 'cell' + (q ? ' has ' + (q.tier || '') : '') + (moving === i ? ' pick' : ''); b.dataset.i = i;
+      const q = a.sq.find(x => x.cell === i), b = document.createElement('button'); b.className = 'cell' + (q ? ' has ' + (q.tier || '') : '') + (moving === i ? ' pick' : '') + (FIELD.at(fi, i) ? ' ruin' : ''); b.dataset.i = i;
       if (q) { const u = UNITS[q.u]; b.innerHTML = `<span class="o">${ic(q.ord)}</span><span class="n">${u.n > 1 ? '×' + u.n : ''}</span><span class="lab">${esc(q.tier && q.nm ? q.nm : u.name)}<span>${q.tier ? TIERS[q.tier].name + ' ' + squadCost(q) : squadCost(q) + '점'}</span></span>`; b.prepend(mini(q.u, lk(a, q), (innerWidth >= 700 ? 54 : 39) * fit(q.u))); b.setAttribute('aria-label', u.name + ' ' + squadCost(q) + '점, 지침 ' + ORDERS[q.ord].name); }
       else { b.innerHTML = '<span class="add">+</span>'; b.setAttribute('aria-label', ((i / COLS | 0) + 1) + '번째 줄 빈칸에 배치'); }
-      b.onclick = () => { if (moving !== null) { const from = moving; moving = null; if (from !== i) edit(a => { const x = a.sq.find(q => q.cell === from), y = a.sq.find(q => q.cell === i); if (x) x.cell = i; if (y) y.cell = from; }); return build(); } q ? squad(i) : shop(i); };
+      b.onclick = () => { if (moving !== null) { const from = moving; moving = null; if (from !== i) shift(from, i); return build(); } q ? squad(i) : shop(i); };
       cells.append(b);
     }
+    FIELD.deck(fi, cells); FIELD.deck(fi, app.querySelector('.mid'), 69.5, 41); drag(cells);
     app.querySelector('#nm').onchange = e => { edit(a => { a.name = str(e.target.value).trim() || FACTIONS[a.f].name + ' 아미'; D.sample = false; }); build(); };
     app.querySelector('#undo').onclick = () => { D.a = JSON.parse(hist.pop()); keepDraft(); build(); };
     app.querySelector('#sv').onclick = () => { if (store() && scr === 'build') build(); };
     app.querySelector('#box').onclick = armies; app.querySelector('#paint').onclick = paint; app.querySelector('#rnd').onclick = () => { edit(fill); build(); };
     app.querySelector('#toF').onclick = () => go('foes'); const ag = app.querySelector('#again'); if (ag) ag.onclick = () => { round = 1; go('fight'); };
+  }
+  const shift = (from, to) => edit(a => { const x = a.sq.find(q => q.cell === from), y = a.sq.find(q => q.cell === to); if (x) x.cell = to; if (y) y.cell = from; });
+  /* 끌어서 옮기기. 마우스는 바로, 손가락은 옆으로 끌거나 잠깐(0.18초) 누르고 있으면 들린다. 그 전에 위아래로 밀면 평소처럼 화면이 넘어가고, 짧게 누르면 유닛 창이 열린다 */
+  function drag(cells) {
+    let s = null; const cellAt = (x, y) => { const e = document.elementFromPoint(x, y), c = e && e.closest('.cell'); return c && cells.contains(c) ? c : null; };
+    const lift = () => { if (!s || s.on) return; s.on = true; clearTimeout(s.t); moving = null; const cv = s.b.querySelector('canvas'), g = document.createElement('div'); g.className = 'ghost'; const c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height; c.getContext('2d').drawImage(cv, 0, 0); c.style.cssText = 'width:' + cv.style.width + ';height:' + cv.style.height; g.append(c); document.body.append(g); s.g = g; s.b.classList.add('from'); try { s.b.setPointerCapture(s.id); } catch (e) { } if (navigator.vibrate && s.touch) try { navigator.vibrate(12); } catch (e) { } move(s.x, s.y); };
+    const move = (x, y) => { s.x = x; s.y = y; s.g.style.transform = 'translate(' + x + 'px,' + (y - (s.touch ? 26 : 0)) + 'px) translate(-50%,-70%) scale(1.25)'; const c = cellAt(x, y); if (c !== s.over) { if (s.over) s.over.classList.remove('drop'); s.over = c; if (c && c !== s.b) c.classList.add('drop'); } };
+    const end = ok => { if (!s) return; const z = s; s = null; clearTimeout(z.t); cancelAnimationFrame(z.raf); if (!z.on) return; z.g.remove(); z.b.classList.remove('from'); if (z.over) z.over.classList.remove('drop'); eatClick = Date.now(); if (ok && z.over && z.over !== z.b) { shift(+z.b.dataset.i, +z.over.dataset.i); build(); } };
+    const roll = () => { if (!s || !s.on) return; const d = s.y < 70 ? -1 : s.y > innerHeight - 90 ? 1 : 0; if (d) { scrollBy(0, d * 7); move(s.x, s.y); } s.raf = requestAnimationFrame(roll); }; // 화면 끝에 대면 천천히 넘긴다
+    cells.addEventListener('pointerdown', e => { const b = e.target.closest('.cell.has'); if (!b || s || e.button > 0) return; s = { id: e.pointerId, b, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, touch: e.pointerType !== 'mouse' }; if (s.touch) s.t = setTimeout(() => { lift(); roll(); }, 180); });
+    cells.addEventListener('pointermove', e => { if (!s || e.pointerId !== s.id) return; if (s.on) return move(e.clientX, e.clientY); const dx = Math.abs(e.clientX - s.x0), dy = Math.abs(e.clientY - s.y0); s.x = e.clientX; s.y = e.clientY; if (s.touch ? dx > 8 && dx > dy : dx + dy > 6) { lift(); roll(); } else if (s.touch && dy > 8) end(false); });
+    cells.addEventListener('pointerup', e => { if (s && e.pointerId === s.id) end(true); }); cells.addEventListener('pointercancel', e => { if (s && e.pointerId === s.id) end(false); });
+    cells.addEventListener('touchmove', e => { if (s && s.on && e.cancelable) e.preventDefault(); }, { passive: false });
+    cells.addEventListener('contextmenu', e => { if (e.target.closest('.cell')) e.preventDefault(); });
+    cells.addEventListener('click', e => { if (Date.now() - eatClick < 350) { e.stopPropagation(); e.preventDefault(); } }, true);
+  }
+  let eatClick = 0;
+  /* 디태치먼트 고르기 */
+  function dets() {
+    const a = cur(); openSheet(hd('디태치먼트') + '<p class="mut" style="margin:2px 0 10px">같은 종족도 무엇을 고르느냐에 따라 싸우는 방식이 달라져요. 점수는 들지 않아요.</p><div class="opts">' + detsOf(a.f).map(d => `<button data-d="${d}" class="${a.d === d ? 'on' : ''}"><b>${DETS[d].name}</b><small>${DETS[d].desc}</small></button>`).join('') + '</div>');
+    sheet.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { edit(a => { a.d = b.dataset.d; }); closeSheet(); });
+  }
+  /* 전장 보기와 고르기 */
+  function fields() {
+    const auto = (cur().k + foe.k) % FIELDS.length; openSheet(hd('전장') + '<p class="mut" style="margin:2px 0 10px">노란 쪽이 내 자리예요. 두 진영의 지형은 언제나 똑같아요.</p><div class="opts maps"></div><h3>지형</h3>' + Object.values(TEXT.ground).map(g => `<p class="mut" style="margin-bottom:4px"><b style="color:var(--ink)">${g.name}</b> ${g.desc}</p>`).join('') + '<p class="mut">비행 유닛은 지형의 영향을 받지 않아요.</p>');
+    const L = sheet.querySelector('.maps'), row = (i, v, t, d) => { const b = document.createElement('button'); b.className = fsel === v ? 'on' : ''; b.append(FIELD.thumb(i, 58)); const s = document.createElement('span'); s.innerHTML = '<b>' + t + '</b><small>' + d + '</small>'; b.append(s); b.onclick = () => { fsel = v; closeSheet(); if (scr !== 'build') render(); }; L.append(b); };
+    row(auto, null, '자동: ' + FIELDS[auto].name, '이 상대와 만나면 정해지는 전장이에요. 코드로 붙을 때 둘 다 자동이면 전장이 같아요.');
+    FIELDS.forEach((m, i) => row(i, i, m.name, m.desc));
   }
   function openSheet(html) { sheet.innerHTML = html; sheet.hidden = veil.hidden = false; const x = sheet.querySelector('.x'); if (x) x.onclick = closeSheet; }
   function closeSheet() { if (sheet.hidden) return; sheet.hidden = veil.hidden = true; if (scr === 'build') build(); }
@@ -172,10 +219,11 @@
   let sure = null, inText = '', inErr = '';
   const when = t => { if (!t) return ''; const d = new Date(t), p = n => String(n).padStart(2, '0'); return (d.getMonth() + 1) + '월 ' + d.getDate() + '일 ' + p(d.getHours()) + ':' + p(d.getMinutes()); };
   /* 저장 안 한 변경이 있으면 먼저 묻는다 */
-  function guard(next) {
-    if (!dirty()) return next();
-    openSheet(hd('저장 안 한 변경이 있어요') + `<p style="margin:6px 0 16px">다른 아미를 열면 ${esc(jq(D.a.name, '의', '의'))} 변경이 사라져요.</p><div style="display:grid;gap:8px"><button class="go" id="g1">저장하고 열기</button><button class="quiet" id="g2">저장하지 않고 열기</button><button class="quiet" id="g3">그대로 두기</button></div>`);
-    sheet.querySelector('#g1').onclick = () => { if (store()) next(); }; sheet.querySelector('#g2').onclick = next; sheet.querySelector('#g3').onclick = closeSheet;
+  function guard(next, f) {
+    const here = D, back = () => { D = here; keepDraft(); }; if (f && f !== D.a.f) { if (!drafts[f]) return next(); D = drafts[f]; } // 다른 종족 아미를 열면 그 종족 자리의 아미가 바뀐다
+    if (!dirty()) { D = here; return next(); } const it = D; D = here;
+    openSheet(hd('저장 안 한 변경이 있어요') + `<p style="margin:6px 0 16px">이 아미를 열면 만지던 ${esc(jq(it.a.name, '의', '의'))} 변경이 사라져요.</p><div style="display:grid;gap:8px"><button class="go" id="g1">저장하고 열기</button><button class="quiet" id="g2">저장하지 않고 열기</button><button class="quiet" id="g3">그대로 두기</button></div>`);
+    sheet.querySelector('#g1').onclick = () => { D = it; const ok = store(); back(); if (ok) next(); }; sheet.querySelector('#g2').onclick = next; sheet.querySelector('#g3').onclick = closeSheet;
   }
   function armies() {
     const l = saves();
@@ -183,13 +231,13 @@
     <div class="row"><button class="go grow" id="now">${D.from && slot() ? '지금 아미 덮어쓰기' : '지금 아미 저장'}</button>${D.from && slot() ? '<button class="quiet grow" id="asnew">새 칸에 저장</button>' : ''}</div>
     <h3>저장한 아미 ${l.length}</h3><div class="foes" id="sl">${l.length ? '' : '<p class="mut">아직 저장한 아미가 없어요.</p>'}</div>
     <h3>코드로 가져오기</h3><div class="code" style="background:var(--pan2)"><textarea class="txt" id="ic" placeholder="ARMY 로 시작하는 글" aria-label="아미 코드" spellcheck="false">${esc(inText)}</textarea><p class="bad" role="alert">${esc(inErr)}</p><button id="ig" class="quiet">저장함에 넣기</button></div>
-    <h3>새 아미 만들기</h3><div class="chips">${FK.map(f => `<button data-f="${f}">${FACTIONS[f].name}</button>`).join('')}</div>
+    <h3>빈 아미로 시작하기</h3><div class="chips">${FK.map(f => `<button data-f="${f}">${FACTIONS[f].name}</button>`).join('')}</div>
     <h3>견본으로 시작하기</h3><div class="foes" id="sm"></div>`);
     const L = sheet.querySelector('#sl'), keep = () => { const y = sheet.scrollTop; armies(); sheet.scrollTop = y; };
     sheet.querySelector('#now').onclick = () => { if (store()) keep(); }; const an = sheet.querySelector('#asnew'); if (an) an.onclick = () => { if (store(true)) keep(); };
     l.forEach(s => {
       const d = document.createElement('div'); d.style.cssText = 'display:grid;gap:6px'; const a = cl(s.a); a.memo = when(s.at) + (s.id === D.from ? ', 지금 연 아미' : ''); const b = card(a, s.id === D.from); b.style.background = 'var(--pan2)'; b.setAttribute('aria-label', a.name + ' 불러오기');
-      b.onclick = () => guard(() => { open_(s.a, s.id); closeSheet(); if (scr !== 'build') go('build'); toast(jq(s.a.name, '을', '를') + ' 불러왔어요.'); });
+      b.onclick = () => guard(() => { open_(s.a, s.id); closeSheet(); if (scr !== 'build') go('build'); toast(jq(s.a.name, '을', '를') + ' 불러왔어요.'); }, s.a.f);
       const r = document.createElement('div'); r.className = 'row'; r.innerHTML = `<button class="quiet">불러오기</button><button class="quiet">코드 복사</button><button class="quiet bad">${sure === s.id ? '정말 지우기' : '지우기'}</button>`;
       r.children[0].onclick = b.onclick; r.children[1].onclick = () => copyCode(s.a);
       r.children[2].onclick = () => { if (sure !== s.id) { sure = s.id; return keep(); } sure = null; if (!putSaves(saves().filter(x => x.id !== s.id))) toast('지우지 못했어요.'); if (D.from === s.id) { D.from = null; keepDraft(); } keep(); };
@@ -197,38 +245,40 @@
     });
     sheet.querySelector('#ic').oninput = e => { inText = e.target.value; };
     sheet.querySelector('#ig').onclick = () => { inErr = ''; try { const a = decode(inText), l = saves(); if (l.length >= MAXSAVE) throw '저장함이 가득 찼어요.'; l.unshift({ id: uid(), at: Date.now(), a }); if (!putSaves(l)) throw '이 브라우저에 저장하지 못했어요.'; inText = ''; toast(jq(a.name, '을', '를') + ' 저장함에 넣었어요.'); } catch (e) { inErr = typeof e === 'string' ? e : '이 코드는 읽을 수 없어요.'; } keep(); };
-    sheet.querySelectorAll('[data-f]').forEach(b => b.onclick = () => guard(() => { open_(blank(b.dataset.f)); closeSheet(); if (scr !== 'build') go('build'); }));
-    SAMPLES.forEach(p => { const b = card(p); b.style.background = 'var(--pan2)'; b.onclick = () => guard(() => { open_(tidy(p), null, true); closeSheet(); }); sheet.querySelector('#sm').append(b); });
+    sheet.querySelectorAll('[data-f]').forEach(b => b.onclick = () => guard(() => { open_(blank(b.dataset.f)); closeSheet(); if (scr !== 'build') go('build'); }, b.dataset.f));
+    SAMPLES.forEach(p => { const b = card(p); b.style.background = 'var(--pan2)'; b.onclick = () => guard(() => { open_(tidy(p), null, true); closeSheet(); }, p.f); sheet.querySelector('#sm').append(b); });
   }
   function card(a, on, hide) {
     const b = document.createElement('button'); b.className = 'foe' + (on ? ' on' : ''); const up = a.sq.filter(q => q.tier);
-    b.innerHTML = `<span class="stand"></span><span><b>${esc(a.name)}</b><small>${FACTIONS[a.f].name}, ${armyCost(a)}점${hide ? '' : up.length ? ', ' + TK.slice().reverse().map(t => [TIERS[t].name, up.filter(q => q.tier === t).length]).filter(x => x[1]).map(x => x.join(' ')).join(' ') : ', 개량 없음'}</small>${a.memo ? `<small>${esc(a.memo)}</small>` : ''}</span>`;
+    b.innerHTML = `<span class="stand"></span><span><b>${esc(a.name)}</b><small>${FACTIONS[a.f].name}, ${armyCost(a)}점, ${DETS[a.d || detsOf(a.f)[0]].name}${hide ? '' : up.length ? ', ' + TK.slice().reverse().map(t => [TIERS[t].name, up.filter(q => q.tier === t).length]).filter(x => x[1]).map(x => x.join(' ')).join(' ') : ', 개량 없음'}</small>${a.memo ? `<small>${esc(a.memo)}</small>` : ''}</span>`;
     const st = b.firstChild; if (hide) { st.textContent = '?'; st.style.cssText = 'font-size:40px;color:var(--dark);align-items:center'; } else { const seen = new Set(), top = a.sq.slice().sort((x, y) => squadCost(y) - squadCost(x)).filter(q => !seen.has(q.u) && seen.add(q.u)).slice(0, 3); for (const q of [top[1], top[0], top[2]]) if (q) st.append(mini(q.u, lk(a, q), 39 * fit(q.u))); }
     return b;
   }
 
   /* 무작위 편성 */
   function fill(a) {
-    const R = n => Math.floor(Math.random() * n), pool = ofF(a.f); let miss = 0;
+    const R = n => Math.floor(Math.random() * n), pool = ofF(a.f), keep0 = a.sq.length; let miss = 0;
     const put_ = (u, tier) => { const free = [...Array(COLS * ROWS).keys()].filter(i => !a.sq.some(q => q.cell === i)); if (!free.length || a.sq.filter(q => q.u === u).length >= SAME) return false; free.sort((x, y) => Math.abs(((x / COLS) | 0) - UNITS[u].row) - Math.abs(((y / COLS) | 0) - UNITS[u].row) || Math.random() - .5); const q = { u, cell: free[0], ord: UNITS[u].rg >= 80 ? 'hold' : u === 'scout' && R(2) ? 'flank' : 'adv' }; if (tier) { q.tier = tier; q.tr = []; q.look = { m: R(14), a: R(14), h: R(8), b: R(6), f: R(5), s: 1 }; for (const t of RK.slice().sort(() => Math.random() - .5).slice(0, 1 + R(TIERS[tier].slots))) q.tr.push(t); if (tier === 'boss') q.aura = AK[R(4)]; } a.sq.push(q); if (armyErrors(a).length) { a.sq.pop(); return false; } return true; };
     if (!a.sq.some(q => q.tier)) { const k = R(4); if (k === 1 || k === 3) put_(pool[R(12)], 'boss'); if (k > 1) for (let i = 0; i < 1 + R(3); i++) put_(pool[R(12)], 'elite'); }
-    while (miss < 40) if (!put_(pool[R(12)])) miss++;
+    while (miss < 5) if (!put_(pool[R(12)])) miss++;
+    complete(a, Math.random, u => put_(u), keep0); // 2,000점에 10점 안쪽으로 맞춘다
   }
 
   /* ───────── 상대 ───────── */
-  let codeText = '', codeErr = '';
+  let codeText = '', codeErr = ''; const pre = i => Object.assign(tidy(PRESETS[i]), { src: 'p' + i, memo: PRESETS[i].memo });
   function foes() {
     const a = cur(), others = saves().filter(s => s.id !== D.from && !armyErrors(s.a).length); app.innerHTML = `<div class="wrap"><div class="top"><h1 style="font-size:30px">싸울 상대</h1><button class="quiet" id="bk">편성으로</button></div>
+    <button class="fbar" id="fld"><span id="th"></span><span><small>전장</small><b>${foe ? FIELDS[fieldOf(a, foe)].name : ''}</b><small>${foe ? FIELDS[fieldOf(a, foe)].desc : ''}</small></span></button>${fsel !== null && foe && foe.src === 'code' ? '<p class="bad" style="margin-top:8px">전장을 직접 골랐어요. 상대도 같은 전장을 골라야 두 사람의 결과가 같아요.</p>' : ''}
     <h2>다른 사람의 아미</h2><div class="code"><p>서로의 아미 코드를 주고받아 붙여요. 상대가 접속해 있지 않아도 되고, 두 사람이 각자 돌려도 결과가 같아요.</p><button id="cpc">내 아미 코드 복사</button><label for="cd" class="mut">상대에게 받은 코드</label><textarea class="txt" id="cd" placeholder="ARMY 로 시작하는 글" spellcheck="false">${esc(codeText)}</textarea><p class="bad" id="ce" role="alert">${esc(codeErr)}</p><button id="rd" class="go">상대 불러오기</button><div id="got"></div></div>
     <h2>연습 상대</h2><div class="foes" id="pre"></div>${others.length ? '<h2>내 저장함</h2><div class="foes" id="own"></div>' : ''}</div>
-    <div class="dock"><div><button class="go grow" id="st" ${foe ? '' : 'disabled'}>${foe ? esc(foe.name) + ', 전투 시작' : '상대를 골라 주세요'}</button></div></div>`;
+    <div class="dock"><div><button class="quiet" id="bk2">배치 고치기</button><button class="go grow" id="st" ${foe ? '' : 'disabled'}>${foe ? esc(foe.name) + ', 전투 시작' : '상대를 골라 주세요'}</button></div></div>`;
     const $ = i => app.querySelector('#' + i), keep = () => { const y = scrollY; codeText = $('cd').value; foes(); scrollTo(0, y); };
-    $('bk').onclick = () => go('build'); $('cd').oninput = e => { codeText = e.target.value; };
+    $('th').append(FIELD.thumb(fieldOf(a, foe), 44)); $('fld').onclick = fields; $('bk2').onclick = () => go('build'); $('bk').onclick = () => go('build'); $('cd').oninput = e => { codeText = e.target.value; };
     $('cpc').onclick = () => copyCode(a);
     $('rd').onclick = () => { codeErr = ''; try { foe = decode($('cd').value); foe.src = 'code'; showFoe = false; } catch (e) { codeErr = e; } keep(); };
     if (foe && foe.src === 'code') { $('got').append(card(foe, true, !showFoe)); if (armyCost(foe) < LIMIT * .7) { const p = document.createElement('p'); p.className = 'bad'; p.style.marginTop = '8px'; p.textContent = armyCost(foe) + '점짜리 아미예요. 1,000점 때 만든 코드라면 상대가 많이 불리해요.'; $('got').append(p); } const r = document.createElement('div'); r.style.marginTop = '8px'; r.innerHTML = showFoe ? '' : '<p class="mut" style="margin-bottom:8px">배치를 모른 채 붙는 게 기본이에요.</p><button class="quiet">상대 배치 미리 보기</button>'; if (!showFoe) r.lastChild.onclick = () => { showFoe = true; keep(); }; else r.append(peek(foe)); $('got').append(r); }
-    PRESETS.forEach((p, i) => { const on = foe && foe.src === 'p' + i, b = card(p, on); b.onclick = () => { foe = cl(p); foe.src = 'p' + i; keep(); }; $('pre').append(b); if (on) $('pre').append(peek(p)); });
-    const rb = document.createElement('button'); rb.className = 'quiet'; rb.textContent = '무작위 상대 뽑기'; rb.onclick = () => { const f = blank(FK[Math.floor(Math.random() * 4)]); f.name = '무작위 ' + FACTIONS[f.f].name; f.pm = Math.floor(Math.random() * 14); fill(f); foe = f; f.src = 'rnd'; keep(); }; $('pre').append(rb); if (foe && foe.src === 'rnd') $('pre').append(card(foe, true), peek(foe));
+    PRESETS.forEach((p, i) => { const on = foe && foe.src === 'p' + i, b = card(p, on); b.onclick = () => { foe = pre(i); keep(); }; $('pre').append(b); if (on) $('pre').append(peek(p)); });
+    const rb = document.createElement('button'); rb.className = 'quiet'; rb.textContent = '무작위 상대 뽑기'; rb.onclick = () => { const f = blank(FK[Math.floor(Math.random() * 4)]); f.name = '무작위 ' + FACTIONS[f.f].name; f.pm = Math.floor(Math.random() * 14); f.d = detsOf(f.f)[Math.floor(Math.random() * 3)]; fill(f); foe = f; f.src = 'rnd'; keep(); }; $('pre').append(rb); if (foe && foe.src === 'rnd') $('pre').append(card(foe, true), peek(foe));
     if ($('own')) others.forEach(s => { const on = foe && foe.src === 'o' + s.id, b = card(s.a, on); b.onclick = () => { foe = cl(s.a); foe.src = 'o' + s.id; keep(); }; $('own').append(b); if (on) $('own').append(peek(s.a)); });
     $('st').onclick = () => { round = 1; go('fight'); };
   }
@@ -238,15 +288,16 @@
   function peek(a) {
     const d = document.createElement('div'); d.className = 'mat'; d.style.margin = '0'; d.style.borderRadius = '12px'; d.innerHTML = '<div class="dir"><span>상대 뒷줄</span></div><div class="cells"></div><div class="dir" style="padding:6px 4px 0"><span>▼ 우리와 마주 보는 앞줄</span></div>';
     for (let i = COLS * ROWS - 1; i >= 0; i--) { const q = a.sq.find(x => x.cell === i), c = document.createElement('div'); c.className = 'cell' + (q ? ' has ' + (q.tier || '') : ''); c.style.height = '78px'; if (q) { c.innerHTML = `<span class="o">${ic(q.ord)}</span><span class="n">${UNITS[q.u].n > 1 ? '×' + UNITS[q.u].n : ''}</span><span class="lab">${esc(q.tier ? BATTLE.nameOf(q) : UNITS[q.u].name)}</span>`; const m = mini(q.u, lk(a, q), 36 * fit(q.u)); m.style.bottom = q.tier ? '31px' : '20px'; c.prepend(m); } d.children[1].append(c); }
+    const n = fieldOf(cur(), foe); requestAnimationFrame(() => { if (d.isConnected) FIELD.deck(n, d.children[1]); }); // 상대 쪽에서 보면 반 바퀴 돌린 같은 지형이다
     return d;
   }
 
   /* ───────── 전투 ───────── */
   let speed = 1;
   function fight() {
-    const a = cur(), f = foe, su = setup(a, f, round), SP = [.5, 1, 2, 4];
+    const a = cur(), f = foe, su = setup(a, f, round, fieldOf(a, f)), SP = [.5, 1, 2, 4];
     app.innerHTML = `<div class="fight"><div class="hud"><div class="names"><span style="color:var(--me)">${esc(a.name)}</span><b class="clock">0초</b><span style="color:var(--foe)">${esc(f.name)}</span></div><div class="tug"><div><i></i></div><div><i></i></div></div><div class="now" aria-hidden="true"><span></span><span></span></div></div><div class="stage"><div class="call"></div><div class="info" hidden></div></div><div class="ctl"><button id="ps">멈춤</button><div class="seg">${SP.map(s => `<button data-s="${s}" class="${speed === s ? 'on' : ''}">×${s}</button>`).join('')}</div><button id="sk">결과</button></div></div>`;
-    let ps = false; live = BATTLE.start(app.querySelector('.fight'), su.arms, su.me, su.seed, R => { live = null; lastRes = { S: R, me: su.me, arms: su.arms, round }; go('result'); }); live.speed(speed);
+    let ps = false; live = BATTLE.start(app.querySelector('.fight'), su.arms, su.me, su.seed, su.field, R => { live = null; lastRes = { S: R, me: su.me, arms: su.arms, round, field: su.field, foe }; go('result'); }); live.speed(speed);
     app.querySelector('#ps').onclick = e => { ps = !ps; live.pause(ps); e.target.textContent = ps ? '계속' : '멈춤'; }; app.querySelector('#sk').onclick = () => live && live.skip();
     app.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { speed = +b.dataset.s; live.speed(speed); app.querySelectorAll('[data-s]').forEach(x => x.classList.toggle('on', x === b)); });
   }
@@ -287,10 +338,10 @@
   }
   function result() {
     const { S: R, me, round: rd } = lastRes, a = cur(), won = R.win === me, draw = R.win < 0, left = R.left.map((p, i) => p / R.pts0[i]), why = explain(R, me);
-    app.innerHTML = `<div class="wrap"><div class="res ${draw ? 'd' : won ? 'w' : 'l'}"><h1>${draw ? '무승부' : won ? '승리' : '패배'}</h1><p>${esc(foe.name)} 상대로 ${Math.round(R.t)}초. 내 전력 ${pc(left[me])}, 상대 ${pc(left[1 - me])} 남음</p></div>
+    app.innerHTML = `<div class="wrap"><div class="res ${draw ? 'd' : won ? 'w' : 'l'}"><h1>${draw ? '무승부' : won ? '승리' : '패배'}</h1><p>${FIELDS[lastRes.field].name}에서 ${esc(foe.name)} 상대로 ${Math.round(R.t)}초. 내 전력 ${pc(left[me])}, 상대 ${pc(left[1 - me])} 남음</p></div>
     <h2>${draw ? '무엇이 갈랐나' : won ? '이긴 까닭' : '진 까닭'}</h2><ul class="why">${turnText(R, me)}${why.map(w => `<li class="${w.good ? 'up' : 'dn'}"><b>${esc(w.t)}</b>${esc(w.d)}</li>`).join('') || '<li>전력이 비슷하게 닳다가 끝에서 갈렸어요.</li>'}</ul>
     <h2>전력이 줄어든 흐름</h2><p class="mut">밝은 띠가 승부처예요.</p><svg class="chart" role="img" aria-label="시간에 따른 양쪽 전력"></svg>
-    <div class="trial"><div id="tr"><p>이번 결과가 운이었는지 실력이었는지, 같은 두 아미로 100판을 돌려 볼 수 있어요.</p><button id="hun" style="margin-top:10px">100판 돌려보기</button></div></div>
+    <div class="trial"><div id="tr"><p>이번 결과가 운이었는지 실력이었는지, 같은 두 아미와 같은 전장으로 100판을 돌려 볼 수 있어요.</p><button id="hun" style="margin-top:10px">100판 돌려보기</button></div></div>
     <h2>부대별 성과</h2><div class="seg" style="margin-bottom:12px"><button class="on" id="s0">내 아미</button><button id="s1">${esc(foe.name)}</button></div><p class="mut" style="margin-bottom:10px">막대는 부대가 잡은 적의 점수예요. 흰 선이 그 부대의 값이라, 선을 넘으면 제값을 한 거예요.</p><div class="con"></div></div>
     <div class="dock"><div><button class="quiet" id="nx">다시 싸우기</button><button class="go grow" id="fx">아미 고치기</button></div></div>`;
     const $ = i => app.querySelector('#' + i), sv = app.querySelector('.chart');
@@ -298,16 +349,18 @@
     const con = s => { const el = app.querySelector('.con'), L = R.sq[s].slice().sort((x, y) => y.kill / y.cost - x.kill / x.cost), mx = Math.max(...R.sq[0].concat(R.sq[1]).map(l => Math.max(l.kill, l.cost))); el.className = 'con' + (s === me ? '' : ' foeS'); el.innerHTML = L.map(l => `<div><span class="m"></span><div><div class="t"><b>${esc(BATTLE.nameOf(l.q))}</b><span>${UNITS[l.u].heal || UNITS[l.u].guard ? '치료·보호 ' + Math.round(l.heal) + ', ' : l.back ? l.back + '기 되살림, ' : l.made ? l.made + '기 불러냄, ' : helper(l) ? '지원, ' : ''}${Math.round(l.kill)}점 잡음${l.dead === null ? '' : ', ' + Math.round(l.dead) + '초 전멸'}</span></div><div class="bar" style="position:relative;overflow:visible"><i style="width:${l.kill / mx * 100}%"></i><span style="position:absolute;top:-3px;bottom:-3px;width:3px;background:#fff;left:${l.cost / mx * 100}%"></span></div></div></div>`).join(''); [...el.querySelectorAll('.m')].forEach((m, i) => m.append(mini(L[i].u, BATTLE.lookOf(lastRes.arms[s], L[i].q, !!L[i].q.tier), 34 * fit(L[i].u)))); };
     con(me); $('s0').onclick = () => { con(me); $('s0').className = 'on'; $('s1').className = ''; }; $('s1').onclick = () => { con(1 - me); $('s1').className = 'on'; $('s0').className = ''; };
     $('fx').onclick = () => go('build'); $('nx').onclick = () => { round = rd + 1; go('fight'); };
-    $('hun').onclick = () => { const N = 100, box = $('tr'); let i = 0, w = 0, d = 0; const arms = lastRes.arms, tick = () => { if (!box.isConnected) return; const t0 = performance.now(); while (i < N && performance.now() - t0 < 40) { const r = SIM.run(arms, SIM.hash('hun' + i)); if (r.win === me) w++; else if (r.win < 0) d++; i++; } if (i < N) { box.innerHTML = `<p>${i}판째 계산 중</p><div class="bar" style="height:8px;background:#0d3236;border-radius:4px;margin-top:8px"><i style="width:${i}%"></i></div>`; setTimeout(tick); } else box.innerHTML = `<p><span class="big">${w}%</span> 100판 중 ${w}승 ${N - w - d}패${d ? ' ' + d + '무' : ''}</p><p style="margin-top:6px">${w >= 80 ? '편성에서 이미 크게 앞서요.' : w >= 60 ? '유리하지만 질 때도 꽤 있어요.' : w > 40 ? '거의 반반이에요. 이번 판은 운이 갈랐다고 봐도 돼요.' : w > 20 ? '불리해요. 부대 한둘만 바꿔도 뒤집힐 수 있어요.' : '편성에서 밀려요. 유닛 구성을 바꾸는 게 좋아요.'}</p>`; }; tick(); };
+    $('hun').onclick = () => { const N = 100, box = $('tr'); let i = 0, w = 0, d = 0; const arms = lastRes.arms, tick = () => { if (!box.isConnected) return; const t0 = performance.now(); while (i < N && performance.now() - t0 < 40) { const r = SIM.run(arms, SIM.hash('hun' + i), lastRes.field); if (r.win === me) w++; else if (r.win < 0) d++; i++; } if (i < N) { box.innerHTML = `<p>${i}판째 계산 중</p><div class="bar" style="height:8px;background:#0d3236;border-radius:4px;margin-top:8px"><i style="width:${i}%"></i></div>`; setTimeout(tick); } else box.innerHTML = `<p><span class="big">${w}%</span> 100판 중 ${w}승 ${N - w - d}패${d ? ' ' + d + '무' : ''}</p><p style="margin-top:6px">${w >= 80 ? '편성에서 이미 크게 앞서요.' : w >= 60 ? '유리하지만 질 때도 꽤 있어요.' : w > 40 ? '거의 반반이에요. 이번 판은 운이 갈랐다고 봐도 돼요.' : w > 20 ? '불리해요. 부대 한둘만 바꿔도 뒤집힐 수 있어요.' : '편성에서 밀려요. 유닛 구성을 바꾸는 게 좋아요.'}</p>`; }; tick(); };
   }
 
   /* 시작 */
   /* 시작: 만지던 아미가 있으면 그대로 잇고, 없으면 견본으로 연다. 1판 저장이 있으면 저장함으로 옮긴다(원래 것은 그대로 둔다). */
   (() => {
     if (!read(K_SAVES)) { const o = read(K_OLD); if (o && Array.isArray(o.list)) { const l = []; for (const a of o.list.slice(0, MAXSAVE)) try { l.push({ id: uid(), at: 0, a: tidy(from43(cl(a))) }); } catch (e) { } if (l.length) putSaves(l); } }
-    const d = read(K_DRAFT); try { D = { a: tidy(d.a), from: typeof d.from === 'string' ? d.from : null, sample: false }; } catch (e) { D = null; }
-    if (!D) open_(tidy(SAMPLES[0]), null, true);
+    const d = read(K_DRAFT), old = d && d.a ? { [d.a.f]: d } : d && d.by || {}; // 2판까지는 만지던 아미가 하나뿐이었다
+    for (const f of FK) if (own(old, f)) try { const a = tidy(old[f].a); if (a.f === f) drafts[f] = { a, from: typeof old[f].from === 'string' ? old[f].from : null, sample: !!old[f].sample }; } catch (e) { }
+    const f0 = d && own(drafts, d.a ? d.a.f : d.cur) ? drafts[d.a ? d.a.f : d.cur] : Object.values(drafts)[0]; if (f0) { D = f0; keepDraft(); } else scr = 'start';
+    foe = pre(Math.floor(Math.random() * PRESETS.length));
     render();
   })();
-  window.__t = { encode, decode, core, setup, explain, cur, fill, blank };
+  window.__t = { pre, fieldOf, encode, decode, core, setup, explain, cur, fill, blank };
 }
