@@ -81,6 +81,16 @@ const UNITS = {
 /* 상점에 나오는 유닛만, 종족별로 */
 const SHOP = f => Object.keys(UNITS).filter(u => UNITS[u].f === f && !UNITS[u].tok);
 
+/* 편성 화면에서 묶는 역할. 이름은 text.js 의 roles. 싸움에는 영향이 없다 */
+const ROLES = {
+  line: ['rifle', 'shield', 'adept', 'swarm', 'spiner', 'vine', 'thorn'],
+  rush: ['flamer', 'drone', 'blade', 'storm', 'leaper', 'burrow', 'wing', 'trap', 'puff'],
+  fire: ['mortar', 'at', 'sniper', 'pyro', 'mind', 'beam', 'acid', 'para', 'spore', 'sun', 'bramble'],
+  aid: ['engi', 'spotter', 'warder', 'mirage', 'grav', 'chrono', 'puppet', 'hive', 'howler', 'hook', 'root', 'bloom', 'mycel', 'sprout'],
+  big: ['scout', 'tank', 'heli', 'colos', 'beast', 'gulper', 'treant'],
+};
+const roleOf = u => Object.keys(ROLES).find(r => ROLES[r].includes(u));
+
 const ORDERS = {
   adv:   { },
   hold:  { },
@@ -196,4 +206,4 @@ function complete(a, R, add, keep = 0) {
     const c = a.sq.map((q, j) => j).filter(j => j >= keep && !a.sq[j].tier); if (!c.length) { t.add.forEach(add); return; } a.sq.splice(c[(R() * c.length) | 0], 1);
   }
 }
-if (typeof module !== 'undefined') module.exports = { complete, DETS, detsOf, GROUND, FIELDS, topUp, SHOP, STACK, LIMIT, SAME, UPCAP, upCost, MAXU, MAP, PACE, FIRST, MARCH, PINCER, FACTIONS, UNITS, ORDERS, TIERS, TRAITS, AURAS, LOOK, r5, traitCost, squadCost, armyCost, armyErrors };
+if (typeof module !== 'undefined') module.exports = { ROLES, roleOf, complete, DETS, detsOf, GROUND, FIELDS, topUp, SHOP, STACK, LIMIT, SAME, UPCAP, upCost, MAXU, MAP, PACE, FIRST, MARCH, PINCER, FACTIONS, UNITS, ORDERS, TIERS, TRAITS, AURAS, LOOK, r5, traitCost, squadCost, armyCost, armyErrors };

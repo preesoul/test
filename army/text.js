@@ -105,6 +105,15 @@ const TEXT = {
     gun: { name: '포탑' },
     ghost: { name: '가짜' },
   },
+  // 편성 화면의 역할 묶음
+  roles: {
+    hero: { name: '캐릭터', desc: '엘리트나 보스로 키운 나만의 캐릭터예요.' },
+    line: { name: '주력', desc: '값싸고 수가 많은 바탕 부대예요.' },
+    rush: { name: '돌격', desc: '빠르게 파고드는 부대예요.' },
+    fire: { name: '화력', desc: '멀리서 크게 때리는 부대예요.' },
+    aid: { name: '지원', desc: '아군을 돕거나 적을 방해해요.' },
+    big: { name: '대형', desc: '차량과 거대한 유닛이에요.' },
+  },
   // 지침
   orders: {
     adv: { name: '진격', desc: '대형을 지켜 나아가다 가까운 적부터 상대해요.' },

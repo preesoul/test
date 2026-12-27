@@ -55,7 +55,7 @@
   const sig = a => SIM.hash(JSON.stringify([a.f, a.name, a.pm, a.pa, a.sq.map(q => [q.u, q.ord, q.tier || 0, q.tier ? (q.tr || []) : 0, q.aura || 0, q.tier && q.look ? [q.look.m, q.look.a, q.look.h, q.look.b, q.look.f, q.look.s] : 0, q.nm || 0].join()).sort()]));
   const untouched = d => !d.from && d.a.d === detsOf(d.a.f)[0] && OLDS.includes(sig(d.a));
   /* 종족 바꾸기: 지금 아미는 그 종족 자리에 그대로 남고, 고른 종족에서 만지던 아미(없으면 빈 아미)가 열린다 */
-  function toFaction(f) { if (drafts[f]) { D = drafts[f]; hist = []; keepDraft(); } else open_(blank(f)); view = cur().sq.length ? 'list' : 'add'; }
+  function toFaction(f) { if (drafts[f]) { D = drafts[f]; hist = []; keepDraft(); } else open_(blank(f)); view = 'list'; }
   const open_ = (a, from, sample) => { D = { a: cl(a), from: from || null, sample: !!sample }; delete D.a.memo; hist = []; keepDraft(); };
   /* 저장: 저장함에서 연 아미면 그 자리에 덮어쓰고, 아니면 새 칸에 넣는다 */
   function store(asNew) {
@@ -90,8 +90,8 @@
   const lk = (a, q) => BATTLE.lookOf(a, q, !!q.tier);
   const put = (el, u, look, px) => { el.replaceChildren(mini(u, look, px * fit(u))); };
 
-  let scr = 'build', foe = null, M = null, view = 'add', foeTab = 'pre', lastRes = null, live = null;
-  const go = s => { document.getElementById('toast').classList.remove('on'); scr = s; closeSheet(); render(); scrollTo(0, 0); };
+  let scr = 'build', foe = null, M = null, view = 'list', foeTab = 'pre', lastRes = null, live = null;
+  const go = s => { document.getElementById('toast').classList.remove('on'); if (scr === 'build' && s !== 'build') view = 'list'; scr = s; closeSheet(); render(); scrollTo(0, 0); };
   function render() { if (live) { live.stop(); live = null; } document.body.classList.toggle('lock', scr === 'match' || scr === 'fight'); ({ start, build, foes, match, fight, result })[scr](); }
 
   /* ───────── 처음: 종족 고르기 ───────── */
@@ -102,46 +102,68 @@
   }
 
   /* ───────── 편성 ───────── */
-  function build() {
-    const a = cur(), c = armyCost(a), up = upCost(a), er = armyErrors(a), used = a.sq.length, left = LIMIT - c;
-    app.innerHTML = `<div class="wrap"><div class="race" role="group" aria-label="종족">${FK.map(f => `<button data-race="${f}" class="${a.f === f ? 'on' : ''}" aria-pressed="${a.f === f}"><span></span>${FACTIONS[f].name}</button>`).join('')}</div>
-    <div class="top"><input id="nm" maxlength="14" aria-label="아미 이름" value="${esc(a.name)}"><button id="sv" class="${dirty() ? 'go' : 'quiet'}">저장</button><button class="quiet" id="box">저장함</button></div>
-    <p class="mut" id="st8">${!draftOk ? '이 브라우저는 저장이 막혀 있어요. 아미 코드로 보관해 주세요.' : dirty() ? (D.from ? '저장 안 한 변경이 있어요.' : '아직 저장함에 없는 아미예요.') : D.from ? '저장된 아미예요.' : '빈 아미예요. 유닛을 골라 담으세요.'}</p>
-    <div class="meters"><div class="meter ${c > LIMIT ? 'over' : ''}"><b>${c}</b> / ${LIMIT}점<div class="bar"><i style="width:${Math.min(100, c / LIMIT * 100)}%"></i></div></div><div class="meter ${up > UPCAP.v ? 'over' : ''}"><b>${up}</b> / ${UPCAP.v} 개량<div class="bar"><i style="width:${Math.min(100, up / UPCAP.v * 100)}%"></i></div></div></div>
-    <button id="det" class="fbar slim"><span><small>디태치먼트</small><b>${DETS[a.d].name}</b><small>${DETS[a.d].desc}</small></span></button>
-    <div class="seg" style="margin:10px 0"><button id="v0" class="${view === 'add' ? 'on' : ''}">유닛 추가</button><button id="v1" class="${view === 'list' ? 'on' : ''}">내 목록 ${used}</button></div>
-    <div class="row" style="margin-bottom:10px"><button class="quiet" id="undo" ${hist.length ? '' : 'disabled'}>되돌리기</button><button class="quiet" id="clr" ${used ? '' : 'disabled'}>유닛 전부 지우기</button></div>
-    ${er.length && used ? `<p class="bad" style="margin-bottom:10px">${er.map(esc).join(', ')}</p>` : ''}
-    <div class="ulist" id="ul"></div>
-    <div class="row" style="margin-top:12px"><button class="quiet" id="rnd">무작위로 채우기</button>${used ? '' : '<button class="quiet" id="smp">견본 아미 열기</button>'}<button class="quiet" id="paint">아미 색칠</button></div>
-    <p class="mut" style="margin-top:14px"><b style="color:var(--ink)">${FACTIONS[a.f].name}의 특성, ${FACTIONS[a.f].trait}.</b> ${FACTIONS[a.f].desc}</p></div>
-    <div class="dock"><div><button class="quiet" id="toF">상대 바꾸기</button><button class="go grow" id="again" ${er.length ? 'disabled' : ''}>${esc(josa(foe.name, '과', '와'))} 게임 시작</button></div></div>`;
-    const L = app.querySelector('#ul'); app.querySelectorAll('[data-race]').forEach(b => { b.firstChild.append(face(b.dataset.race, 37)); b.onclick = () => { if (b.dataset.race !== D.a.f) { toFaction(b.dataset.race); build(); } }; });
-    const redo = () => { const y = scrollY; build(); scrollTo(0, y); };
-    if (view === 'add') for (const k of ofF(a.f)) {
-      const u = UNITS[k], n = a.sq.filter(q => q.u === k).length, d = document.createElement('div'); d.className = 'urow'; d.dataset.u = k;
-      d.innerHTML = `<span class="stand"></span><span class="tx"><b>${u.name}</b> ${u.n}기 <em>${u.cost}점</em>${u.fly ? ' <i class="tag">비행</i>' : ''}<small>${u.desc}</small></span><span class="step"><button aria-label="${u.name} 빼기" ${n ? '' : 'disabled'}>−</button><b>${n}</b><button class="${n < SAME && u.cost <= left && used < MAXU ? 'go' : ''}" aria-label="${u.name} 넣기" ${n < SAME && used < MAXU ? '' : 'disabled'}>+</button></span>`;
-      put(d.firstChild, k, BATTLE.lookOf(a, {}, false), 44); const [m, , pl] = d.lastChild.children;
-      pl.onclick = () => { if (u.cost > left) return toast('점수가 ' + (u.cost - left) + '점 모자라요.'); edit(a => a.sq.push({ u: k, ord: u.rg >= 80 ? 'hold' : 'adv' })); redo(); };
-      m.onclick = () => { edit(a => { let i = -1; a.sq.forEach((q, j) => { if (q.u === k && (i < 0 || !q.tier || a.sq[i].tier)) i = j; }); a.sq.splice(i, 1); }); redo(); }; L.append(d); // 개량 안 한 것부터 뺀다
-    }
-    else if (!used) L.innerHTML = '<p class="mut" style="padding:20px 0;text-align:center">아직 담은 유닛이 없어요.</p>';
-    else a.sq.map((q, i) => [q, i]).sort((x, y) => (y[0].tier === 'boss') - (x[0].tier === 'boss') || !!y[0].tier - !!x[0].tier || UK.indexOf(x[0].u) - UK.indexOf(y[0].u)).forEach(([q, i]) => {
-      const u = UNITS[q.u], b = document.createElement('button'); b.className = 'item ' + (q.tier || ''); b.dataset.i = i; b.innerHTML = `<span class="stand"></span><span class="tx"><b>${esc(q.tier && q.nm ? q.nm : BATTLE.nameOf(q))}</b><small>${u.n > 1 ? u.n + '기, ' : ''}${ic(q.ord)} ${ORDERS[q.ord].name}${q.tier && q.nm ? ', ' + u.name + ' ' + TIERS[q.tier].name : ''}${(q.tr || []).length ? '<br>' + q.tr.map(t => TRAITS[t].name).join(', ') : ''}${q.aura ? ', 오라 ' + AURAS[q.aura].name : ''}</small></span><span class="pt">${squadCost(q)}</span>`;
-      put(b.firstChild, q.u, lk(a, q), 44); b.onclick = () => squad(i); L.append(b);
-    });
-    const $ = i => app.querySelector('#' + i); $('v0').onclick = () => { view = 'add'; redo(); }; $('v1').onclick = () => { view = 'list'; redo(); };
-    $('nm').onchange = e => { edit(a => { a.name = str(e.target.value).trim() || FACTIONS[a.f].name + ' 아미'; }); build(); };
-    $('undo').onclick = () => { D.a = JSON.parse(hist.pop()); keepDraft(); redo(); }; $('sv').onclick = () => { if (store() && scr === 'build') build(); }; $('det').onclick = dets;
-    $('box').onclick = armies; $('paint').onclick = paint; $('rnd').onclick = () => { edit(fill); view = 'list'; redo(); };
-    $('clr').onclick = () => { edit(a => { a.sq = []; }); redo(); toast('모두 지웠어요. 되돌리기를 누르면 되살아나요.'); };
-    if ($('smp')) $('smp').onclick = () => { const x = sampleOf(a.f); edit(a => { a.sq = x.sq; a.d = x.d; }); view = 'list'; build(); };
-    $('toF').onclick = () => go('foes'); $('again').onclick = () => begin();
+  /* 가로로 긴 유닛 그림: 모델 수에 따라 한 기에서 세 기까지 */
+  function pic(u, look, tier) { const el = document.createElement('span'); el.className = 'pic'; const n = tier ? 1 : UNITS[u].n > 5 ? 3 : UNITS[u].n > 1 ? 2 : 1, x0 = 50 - (n - 1) * 11; for (let i = 0; i < n; i++) { const c = mini(u, look, 40 * fit(u)); c.style.left = x0 + i * 22 + '%'; el.append(c); } return el; }
+  /* 단추 옆에 뜨는 작은 차림표. L: [[글, 값, 할 일, 나쁜 일인가, 막힘]] */
+  function menu(btn, L) {
+    closeMenu(); const m = document.createElement('div'); m.className = 'pop'; m.setAttribute('role', 'menu'); for (const [t, v, f, bad, off] of L) { const b = document.createElement('button'); b.setAttribute('role', 'menuitem'); b.disabled = !!off; b.className = bad ? 'bad' : ''; b.innerHTML = '<span>' + esc(t) + '</span>' + (v ? '<b>' + esc(v) + '</b>' : ''); b.onclick = () => { closeMenu(); f(); }; m.append(b); }
+    m._y = scrollY; document.body.append(m); const r = btn.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight; m.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.right - w)) + 'px'; m.style.top = (r.bottom + h + 84 > innerHeight && r.top > h + 8 ? r.top - h - 4 : r.bottom + 4) + 'px'; m.querySelector('button').focus({ preventScroll: true });
   }
-  /* 디태치먼트 고르기 */
-  function dets() {
-    const a = cur(); openSheet(hd('디태치먼트') + '<p class="mut" style="margin:2px 0 10px">같은 종족도 무엇을 고르느냐에 따라 싸우는 방식이 달라져요. 점수는 들지 않아요.</p><div class="opts">' + detsOf(a.f).map(d => `<button data-d="${d}" class="${a.d === d ? 'on' : ''}"><b>${DETS[d].name}</b><small>${DETS[d].desc}</small></button>`).join('') + '</div>');
-    sheet.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { edit(a => { a.d = b.dataset.d; }); closeSheet(); });
+  const closeMenu = () => document.querySelectorAll('.pop').forEach(m => m.remove());
+  addEventListener('pointerdown', e => { if (!e.target.closest('.pop')) closeMenu(); }, true); addEventListener('scroll', () => { const m = document.querySelector('.pop'); if (m && Math.abs(scrollY - m._y) > 30) closeMenu(); }, { passive: true }); addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(); });
+  /* 역할 화면은 한 겹 들어간 화면이라, 폰의 뒤로 단추로도 목록에 돌아온다 */
+  const enter = r => { view = r; history.pushState({ r }, ''); build(); scrollTo(0, 0); }, leave = () => { if (history.state && history.state.r) history.back(); else { view = 'list'; build(); } };
+  addEventListener('popstate', () => { if (scr === 'build' && ROLEK.includes(view)) { view = 'list'; build(); scrollTo(0, 0); } });
+  const ROLEK = ['hero', ...Object.keys(ROLES)], redo = () => { const y = scrollY; build(); scrollTo(0, y); };
+  const canAdd = u => { const a = cur(); return a.sq.length >= MAXU ? '부대는 ' + MAXU + '개까지예요.' : a.sq.filter(q => q.u === u).length >= SAME ? '같은 유닛은 ' + SAME + '개까지예요.' : ''; };
+  function add(u, tier) {
+    const why = canAdd(u), a = cur(), left = LIMIT - armyCost(a), c = UNITS[u].cost + (tier ? TIERS[tier].cost : 0); if (why) return toast(why); if (c > left) return toast('점수가 ' + (c - left) + '점 모자라요.');
+    if (tier && a.sq.filter(q => q.tier === tier).length >= TIERS[tier].max) return toast(josa(TIERS[tier].name, '은', '는') + ' ' + TIERS[tier].max + '명까지예요.'); if (tier && upCost(a) + TIERS[tier].cost > UPCAP.v) return toast('개량 한도 ' + UPCAP.v + '점을 넘어요.');
+    edit(a => { const q = { u, ord: UNITS[u].rg >= 80 ? 'hold' : 'adv' }; if (tier) Object.assign(q, { tier, tr: [], nm: '', look: { m: -1, a: -1, h: tier === 'boss' ? 2 : 5, b: 1, f: 0, s: 1 } }); a.sq.push(q); }); redo(); if (tier) { tab = 'up'; squad(cur().sq.length - 1); }
+  }
+  const inRole = (r, q) => r === 'hero' ? !!q.tier : !q.tier && roleOf(q.u) === r;
+  function build() { closeMenu(); ROLEK.includes(view) ? rolePage(view) : listPage(); }
+
+  /* 역할 하나의 유닛 고르기 */
+  function rolePage(r) {
+    const a = cur(), hero = r === 'hero', T = TEXT.roles[r], c = armyCost(a), left = LIMIT - c;
+    app.innerHTML = `<div class="wrap"><div class="top sticky"><button class="quiet arrow" id="bk" aria-label="목록으로">←</button><span class="total ${c > LIMIT ? 'over' : ''}"><b>${c}</b> / ${LIMIT}점${hero ? '<br><small>개량 ' + upCost(a) + ' / ' + UPCAP.v + '</small>' : ''}</span></div>
+    <h2 style="margin:10px 0 4px">${T.name}</h2><p class="mut" style="margin-bottom:10px">${hero ? '부대 하나를 골라 엘리트나 보스로 넣어요. 특성과 겉모습은 목록에서 눌러 고쳐요.' : T.desc}</p><div class="rows" id="ul"></div></div>
+    <div class="dock"><div><button class="quiet" id="undo" ${hist.length ? '' : 'disabled'}>되돌리기</button><button class="go grow" id="ok">목록으로</button></div></div>`;
+    const L = app.querySelector('#ul');
+    for (const k of hero ? ofF(a.f) : ofF(a.f).filter(u => roleOf(u) === r)) {
+      const u = UNITS[k], mine = a.sq.filter(q => q.u === k && (hero ? q.tier : !q.tier)), n = mine.length, full = !!canAdd(k), d = document.createElement('div'); d.className = 'rowx' + (n ? ' has' : ''); d.dataset.u = k; d.append(pic(k, BATTLE.lookOf(a, {}, false)));
+      const t = document.createElement('span'); t.className = 'tx'; t.innerHTML = `<b>${u.name}</b> ${u.n > 1 ? '(' + u.n + ')' : ''}${u.fly ? ' <i class="tag">비행</i>' : ''}<em>${u.cost}점${n ? ' / ×' + n : ''}</em><small>${u.desc}</small>`; d.append(t);
+      const m = document.createElement('button'), pl = document.createElement('button'); m.className = 'rnd'; m.textContent = '−'; m.setAttribute('aria-label', u.name + ' 하나 빼기'); m.hidden = !n; pl.className = 'rnd pl'; pl.textContent = '+'; pl.setAttribute('aria-label', u.name + ' 넣기'); pl.disabled = full;
+      m.onclick = () => { edit(a => { for (let i = a.sq.length - 1; i >= 0; i--) if (a.sq[i].u === k && (hero ? a.sq[i].tier : !a.sq[i].tier)) { a.sq.splice(i, 1); break; } }); redo(); };
+      pl.onclick = () => hero ? menu(pl, TK.map(t => { const no = a.sq.filter(q => q.tier === t).length >= TIERS[t].max; return [TIERS[t].name, no ? '자리 없음' : u.cost + TIERS[t].cost + '점', () => add(k, t), 0, no]; })) : add(k); d.append(m, pl); L.append(d);
+    }
+    app.querySelector('#bk').onclick = app.querySelector('#ok').onclick = leave; app.querySelector('#undo').onclick = () => { D.a = JSON.parse(hist.pop()); keepDraft(); redo(); };
+  }
+
+  /* 목록 */
+  function listPage() {
+    const a = cur(), c = armyCost(a), up = upCost(a), er = armyErrors(a), used = a.sq.length, det = view === 'det';
+    app.innerHTML = `<div class="wrap"><div class="race" role="group" aria-label="종족">${FK.map(f => `<button data-race="${f}" class="${a.f === f ? 'on' : ''}" aria-pressed="${a.f === f}"><span></span>${FACTIONS[f].name}</button>`).join('')}</div>
+    <div class="top"><div class="seg tabs"><button id="v0" class="${det ? '' : 'on'}">목록</button><button id="v1" class="${det ? 'on' : ''}">디태치먼트</button></div><button id="sv" class="${dirty() ? 'go' : 'quiet'}">저장</button><button class="quiet" id="box">저장함</button></div>
+    <div class="card"><span class="em"></span><div><input id="nm" maxlength="14" aria-label="아미 이름" value="${esc(a.name)}"><small>${DETS[a.d].name}</small><p class="${c > LIMIT ? 'bad' : ''}"><b>${c}</b> / ${LIMIT}점 <span class="${up > UPCAP.v ? 'bad' : ''}">개량 ${up} / ${UPCAP.v}</span></p></div><button class="dots" id="mo" aria-label="더 보기">⋮</button><div class="bar"><i style="width:${Math.min(100, c / LIMIT * 100)}%;${c > LIMIT ? 'background:var(--foe)' : ''}"></i></div></div>
+    <p class="mut" id="st8">${!draftOk ? '이 브라우저는 저장이 막혀 있어요. 아미 코드로 보관해 주세요.' : dirty() ? (D.from ? '저장 안 한 변경이 있어요.' : '아직 저장함에 없는 아미예요.') : D.from ? '저장된 아미예요.' : '빈 아미예요. 역할 옆의 + 를 눌러 담으세요.'}</p>
+    ${er.length && used ? `<p class="bad" style="margin-bottom:8px">${er.map(esc).join(', ')}</p>` : ''}
+    ${det ? '<div class="opts" id="dl"></div>' : `<div class="row" style="margin:2px 0 4px"><button class="quiet" id="undo" ${hist.length ? '' : 'disabled'}>되돌리기</button><button class="quiet" id="clr" ${used ? '' : 'disabled'}>유닛 전부 지우기</button></div><div id="ul"></div>`}
+    <p class="mut" style="margin-top:16px"><b style="color:var(--ink)">${FACTIONS[a.f].name}의 특성, ${FACTIONS[a.f].trait}.</b> ${FACTIONS[a.f].desc}</p></div>
+    <div class="dock"><div><button class="quiet" id="toF">상대 바꾸기</button><button class="go grow" id="again" ${er.length ? 'disabled' : ''}>${esc(josa(foe.name, '과', '와'))} 게임 시작</button></div></div>`;
+    const $ = i => app.querySelector('#' + i); app.querySelectorAll('[data-race]').forEach(b => { b.firstChild.append(face(b.dataset.race, 37)); b.onclick = () => { if (b.dataset.race !== D.a.f) { toFaction(b.dataset.race); build(); } }; }); app.querySelector('.em').append(mini(TOP[a.f], BATTLE.lookOf(a, {}, false), 50 * fit(TOP[a.f])));
+    if (det) for (const d of detsOf(a.f)) { const b = document.createElement('button'); b.dataset.d = d; b.className = a.d === d ? 'on' : ''; b.setAttribute('aria-pressed', a.d === d); b.innerHTML = `<b>${DETS[d].name}</b><small>${DETS[d].desc}</small>`; b.onclick = () => { if (a.d !== d) edit(a => { a.d = d; }); redo(); }; $('dl').append(b); }
+    else for (const r of ROLEK) {
+      const l = a.sq.map((q, i) => [q, i]).filter(([q]) => inRole(r, q)).sort((x, y) => (y[0].tier === 'boss') - (x[0].tier === 'boss') || UK.indexOf(x[0].u) - UK.indexOf(y[0].u)), h = document.createElement('button'); h.className = 'role'; h.dataset.r = r; h.innerHTML = `<b>${TEXT.roles[r].name}</b><small>${l.length ? l.length + '개, ' + l.reduce((s, [q]) => s + squadCost(q), 0) + '점' : ''}</small><i>+</i>`; h.setAttribute('aria-label', TEXT.roles[r].name + ' 넣기'); h.onclick = () => enter(r); $('ul').append(h);
+      for (const [q, i] of l) { const u = UNITS[q.u], d = document.createElement('div'); d.className = 'rowx has ' + (q.tier || ''); d.dataset.i = i; const b = document.createElement('button'); b.className = 'in'; b.append(pic(q.u, lk(a, q), q.tier));
+        const t = document.createElement('span'); t.className = 'tx'; t.innerHTML = `<b>${esc(q.tier && q.nm ? q.nm : BATTLE.nameOf(q))}</b> ${u.n > 1 ? '(' + u.n + ')' : ''}<em>${squadCost(q)}점 <span>${ic(q.ord)} ${ORDERS[q.ord].name}</span></em>${q.tier ? '<small>' + (q.nm ? esc(u.name) + ' ' + TIERS[q.tier].name + '. ' : '') + ((q.tr || []).map(t => TRAITS[t].name).join(', ') || '특성 없음') + (q.aura ? ', 오라 ' + AURAS[q.aura].name : '') + '</small>' : ''}`; b.append(t); b.onclick = () => squad(i);
+        const m = document.createElement('button'); m.className = 'dots'; m.textContent = '⋮'; m.setAttribute('aria-label', BATTLE.nameOf(q) + ' 더 보기'); m.onclick = () => menu(m, [['고치기', '', () => squad(i)], ['하나 더 넣기', u.cost + '점', () => add(q.u), 0, !!canAdd(q.u)], ['빼기', '', () => { edit(a => { a.sq.splice(i, 1); }); redo(); }, 1]]); d.append(b, m); $('ul').append(d); }
+    }
+    $('v0').onclick = () => { view = 'list'; redo(); }; $('v1').onclick = () => { view = 'det'; redo(); }; $('nm').onchange = e => { edit(a => { a.name = str(e.target.value).trim() || FACTIONS[a.f].name + ' 아미'; }); build(); };
+    $('sv').onclick = () => { if (store() && scr === 'build') build(); }; $('box').onclick = armies; $('toF').onclick = () => go('foes'); $('again').onclick = () => begin();
+    const clear = () => { edit(a => { a.sq = []; }); redo(); toast('모두 지웠어요. 되돌리기를 누르면 되살아나요.'); }; if ($('undo')) { $('undo').onclick = () => { D.a = JSON.parse(hist.pop()); keepDraft(); redo(); }; $('clr').onclick = clear; }
+    $('mo').onclick = () => menu($('mo'), [['아미 코드 복사', '', () => copyCode(cur()), 0, !used], ['아미 색칠', '', paint], ['무작위로 채우기', '', () => { edit(fill); view = 'list'; redo(); }], ['견본 아미 열기', '', () => { const x = sampleOf(a.f); edit(a => { a.sq = x.sq; a.d = x.d; }); view = 'list'; build(); }], ['유닛 전부 지우기', '', clear, 1, !used]]);
   }
   /* 전장 보기와 고르기 */
   function fields() {
@@ -345,7 +367,7 @@
     const d = read(K_DRAFT), old = d && d.a ? { [d.a.f]: d } : d && d.by || {}; // 2판까지는 만지던 아미가 하나뿐이었다
     for (const f of FK) if (own(old, f)) try { const a = tidy(old[f].a); if (a.f === f) drafts[f] = { a, from: typeof old[f].from === 'string' ? old[f].from : null, sample: !!old[f].sample }; if (drafts[f] && untouched(drafts[f])) drafts[f] = { a: blank(f), from: null, sample: false }; } catch (e) { }
     const f0 = d && own(drafts, d.a ? d.a.f : d.cur) ? drafts[d.a ? d.a.f : d.cur] : Object.values(drafts)[0]; if (f0) { D = f0; keepDraft(); } else scr = 'start';
-    foe = pre(Math.floor(Math.random() * PRESETS.length)); view = D && D.a.sq.length ? 'list' : 'add';
+    foe = pre(Math.floor(Math.random() * PRESETS.length));
     render();
   })();
   window.__t = { pre, encode, decode, core, explain, cur, fill, blank, begin, live: () => live, game: () => M, setFoe: f => { foe = f; } };
