@@ -51,8 +51,12 @@
   const slot = () => D.from ? saves().find(s => s.id === D.from) : null;
   const dirty = () => { const s = slot(); return s ? !same(s.a, D.a) : D.a.sq.length > 0 && !D.sample; };
   const sampleOf = f => tidy(SAMPLES.find(s => s.f === f));
-  /* 종족 바꾸기: 지금 아미는 그 종족 자리에 그대로 남고, 고른 종족에서 만지던 아미(없으면 견본)가 열린다 */
-  function toFaction(f) { if (drafts[f]) { D = drafts[f]; hist = []; moving = null; keepDraft(); } else open_(sampleOf(f), null, true); }
+  /* 손대지 않은 견본인가: 전에는 견본이 깔린 채로 열렸다. 그때 깔린 견본 여덟 벌의 지문과 똑같을 때만 빈 아미로 바꾼다. 하나라도 고쳤으면 지문이 달라져서 그대로 남는다 */
+  const OLDS = [2139317676, 2390349008, 302310298, 2724777815, 167556646, 261434484, 3859437990, 90240110];
+  const sig = a => SIM.hash(JSON.stringify([a.f, a.name, a.pm, a.pa, a.sq.map(q => [q.u, q.ord, q.tier || 0, q.tier ? (q.tr || []) : 0, q.aura || 0, q.tier && q.look ? [q.look.m, q.look.a, q.look.h, q.look.b, q.look.f, q.look.s] : 0, q.nm || 0].join()).sort()]));
+  const untouched = d => !d.from && d.a.d === detsOf(d.a.f)[0] && OLDS.includes(sig(d.a));
+  /* 종족 바꾸기: 지금 아미는 그 종족 자리에 그대로 남고, 고른 종족에서 만지던 아미(없으면 빈 아미)가 열린다 */
+  function toFaction(f) { if (drafts[f]) { D = drafts[f]; hist = []; moving = null; keepDraft(); } else open_(blank(f)); }
   const open_ = (a, from, sample) => { D = { a: cl(a), from: from || null, sample: !!sample }; delete D.a.memo; hist = []; moving = null; keepDraft(); };
   /* 저장: 저장함에서 연 아미면 그 자리에 덮어쓰고, 아니면 새 칸에 넣는다 */
   function store(asNew) {
@@ -107,12 +111,13 @@
     const a = cur(), c = armyCost(a), up = upCost(a), er = armyErrors(a), used = a.sq.length, fi = fieldOf(a, foe), again = lastRes && lastRes.foe === foe;
     app.innerHTML = `<div class="wrap"><div class="race" role="group" aria-label="종족">${FK.map(f => `<button data-race="${f}" class="${a.f === f ? 'on' : ''}" aria-pressed="${a.f === f}"><span></span>${FACTIONS[f].name}</button>`).join('')}</div>
     <div class="top"><input id="nm" maxlength="14" aria-label="아미 이름" value="${esc(a.name)}"><button id="sv" class="${dirty() ? 'go' : 'quiet'}">저장</button><button class="quiet" id="box">저장함</button></div>
-    <p class="mut" id="st8">${!draftOk ? '이 브라우저는 저장이 막혀 있어요. 아미 코드로 보관해 주세요.' : dirty() ? (D.from ? '저장 안 한 변경이 있어요.' : '아직 저장함에 없는 아미예요.') : D.sample ? '견본 아미예요. 마음대로 고쳐 보세요.' : D.from ? '저장된 아미예요.' : ''}</p>
+    <p class="mut" id="st8">${!draftOk ? '이 브라우저는 저장이 막혀 있어요. 아미 코드로 보관해 주세요.' : dirty() ? (D.from ? '저장 안 한 변경이 있어요.' : '아직 저장함에 없는 아미예요.') : D.sample ? '견본 아미예요. 마음대로 고쳐 보세요.' : D.from ? '저장된 아미예요.' : '빈 아미예요. 유닛을 골라 담으세요.'}</p>
     <div class="meters"><div class="meter ${c > LIMIT ? 'over' : ''}"><b>${c}</b> / ${LIMIT}점<div class="bar"><i style="width:${Math.min(100, c / LIMIT * 100)}%"></i></div></div><div class="meter ${up > UPCAP.v ? 'over' : ''}"><b>${up}</b> / ${UPCAP.v} 개량<div class="bar"><i style="width:${Math.min(100, up / UPCAP.v * 100)}%"></i></div></div></div>
     <div class="picks"><button id="det"><small>디태치먼트</small><b>${DETS[a.d].name}</b></button><button id="fld"><span id="th"></span><span><small>전장</small><b>${FIELDS[fi].name}</b></span></button></div>
     <p class="mut" style="margin:0 0 10px">${DETS[a.d].desc}</p>
+    <div class="row" style="margin-bottom:10px"><button class="quiet" id="undo" ${hist.length ? '' : 'disabled'}>되돌리기</button><button class="quiet" id="clr" ${used ? '' : 'disabled'}>유닛 전부 지우기</button></div>
     <div class="mat"><div class="dir"><span>▲ 적이 있는 쪽</span><span>${moving !== null ? '옮길 칸을 누르세요' : used ? '유닛을 끌면 자리가 바뀌어요' : '빈칸을 눌러 배치'}</span></div><div class="mid"></div><div class="cells"></div></div>
-    <div class="row" style="margin-top:12px"><button class="quiet" id="undo" ${hist.length ? '' : 'disabled'}>되돌리기</button><button class="quiet" id="paint">아미 색칠</button><button class="quiet" id="rnd">무작위로 채우기</button></div>
+    <div class="row" style="margin-top:12px"><button class="quiet" id="paint">아미 색칠</button><button class="quiet" id="rnd">무작위로 채우기</button>${used ? '' : '<button class="quiet" id="smp">견본 아미 열기</button>'}</div>
     <p class="mut" style="margin-top:14px"><b style="color:var(--ink)">${FACTIONS[a.f].name}의 특성, ${FACTIONS[a.f].trait}.</b> ${FACTIONS[a.f].desc} 유닛을 누르면 엘리트나 보스로 키울 수 있어요.</p>
     ${er.length && used ? `<p class="bad" style="margin-top:10px">${er.map(esc).join(', ')}</p>` : ''}</div>
     <div class="dock"><div>${foe ? `<button class="quiet" id="toF">상대 바꾸기</button><button class="go grow" id="again" ${er.length ? 'disabled' : ''}>${esc(josa(foe.name, '과', '와'))} ${again ? '재대결' : '전투'}</button>` : ''}</div></div>`;
@@ -130,6 +135,8 @@
     app.querySelector('#undo').onclick = () => { D.a = JSON.parse(hist.pop()); keepDraft(); build(); };
     app.querySelector('#sv').onclick = () => { if (store() && scr === 'build') build(); };
     app.querySelector('#box').onclick = armies; app.querySelector('#paint').onclick = paint; app.querySelector('#rnd').onclick = () => { edit(fill); build(); };
+    app.querySelector('#clr').onclick = () => { edit(a => { a.sq = []; }); build(); toast('모두 지웠어요. 되돌리기를 누르면 되살아나요.'); };
+    const sm = app.querySelector('#smp'); if (sm) sm.onclick = () => { const x = sampleOf(a.f); edit(a => { a.sq = x.sq; a.d = x.d; }); build(); };
     app.querySelector('#toF').onclick = () => go('foes'); const ag = app.querySelector('#again'); if (ag) ag.onclick = () => { round = 1; go('fight'); };
   }
   const shift = (from, to) => edit(a => { const x = a.sq.find(q => q.cell === from), y = a.sq.find(q => q.cell === to); if (x) x.cell = to; if (y) y.cell = from; });
@@ -357,7 +364,7 @@
   (() => {
     if (!read(K_SAVES)) { const o = read(K_OLD); if (o && Array.isArray(o.list)) { const l = []; for (const a of o.list.slice(0, MAXSAVE)) try { l.push({ id: uid(), at: 0, a: tidy(from43(cl(a))) }); } catch (e) { } if (l.length) putSaves(l); } }
     const d = read(K_DRAFT), old = d && d.a ? { [d.a.f]: d } : d && d.by || {}; // 2판까지는 만지던 아미가 하나뿐이었다
-    for (const f of FK) if (own(old, f)) try { const a = tidy(old[f].a); if (a.f === f) drafts[f] = { a, from: typeof old[f].from === 'string' ? old[f].from : null, sample: !!old[f].sample }; } catch (e) { }
+    for (const f of FK) if (own(old, f)) try { const a = tidy(old[f].a); if (a.f === f) drafts[f] = { a, from: typeof old[f].from === 'string' ? old[f].from : null, sample: !!old[f].sample }; if (drafts[f] && untouched(drafts[f])) drafts[f] = { a: blank(f), from: null, sample: false }; } catch (e) { }
     const f0 = d && own(drafts, d.a ? d.a.f : d.cur) ? drafts[d.a ? d.a.f : d.cur] : Object.values(drafts)[0]; if (f0) { D = f0; keepDraft(); } else scr = 'start';
     foe = pre(Math.floor(Math.random() * PRESETS.length));
     render();
