@@ -1,0 +1,313 @@
+/* 편성, 상대 고르기, 결과 화면 */
+{
+  const app = document.getElementById('app'), sheet = document.getElementById('sheet'), veil = document.getElementById('veil');
+  const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';'), cl = o => JSON.parse(JSON.stringify(o));
+  const FK = Object.keys(FACTIONS), UK = Object.keys(UNITS), OK_ = Object.keys(ORDERS), TK = Object.keys(TIERS), RK = Object.keys(TRAITS), AK = Object.keys(AURAS);
+  const ofF = SHOP;
+  const IC = { adv: '<path d="M9 16V3M4 8l5-5 5 5"/>', hold: '<path d="M9 2l6 2v5c0 4-3 6-6 7-3-1-6-3-6-7V4z"/>', flank: '<path d="M4 16V9a5 5 0 0 1 10 0v5M10.500 11L14 14.500 17 11"/>' };
+  const ic = k => '<svg class="ic" viewBox="0 0 18 18" aria-hidden="true">' + IC[k] + '</svg>';
+  const toast = t => { const e = document.getElementById('toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), 2200); };
+  const josa = (w, a, b) => { const c = w.charCodeAt(w.length - 1) - 0xAC00; return w + (c >= 0 && c < 11172 && c % 28 ? a : b); };
+
+  const jq = (n, a, b) => '‘' + n + '’' + josa(n, a, b).slice(n.length);
+
+  /* 저장. 이 주소를 함께 쓰는 다른 페이지가 있으므로 이 게임 이름표(myarmy.)가 붙은 칸만 읽고 쓴다.
+     myarmy.draft: 지금 만지는 아미(자동 저장)   myarmy.saves: 저장함 */
+  const K_DRAFT = 'myarmy.draft', K_SAVES = 'myarmy.saves', K_OLD = 'ownarmy.v1', MAXSAVE = 60;
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const blank = f => ({ f, name: FACTIONS[f].name + ' 아미', pm: -1, pa: -1, sq: [] });
+  const own = (o, k) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
+  const str = v => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, '').slice(0, 14);
+  /* 밖에서 온 아미(저장, 코드)는 모두 여기를 지난다. 아는 칸만 옮겨 담고, 모르는 값이면 던진다. */
+  function tidy(x) {
+    const int = (v, lo, hi) => { if (!Number.isInteger(v) || v < lo || v > hi) throw 0; return v; }, nc = LOOK.colors.length - 1;
+    if (!x || !own(FACTIONS, x.f) || !Array.isArray(x.sq) || x.sq.length > COLS * ROWS) throw 0;
+    const a = blank(x.f), pool = SHOP(x.f), used = new Set(); a.name = str(x.name).trim() || a.name; a.pm = int(x.pm, -1, nc); a.pa = int(x.pa, -1, nc);
+    a.sq = x.sq.map(r => {
+      if (!pool.includes(r.u) || !own(ORDERS, r.ord)) throw 0;
+      const q = { u: r.u, cell: int(r.cell, 0, COLS * ROWS - 1), ord: r.ord }; if (used.has(q.cell)) throw 0; used.add(q.cell);
+      const l = r.look; if (l) q.look = { m: int(l.m ?? -1, -1, nc), a: int(l.a ?? -1, -1, nc), h: int(l.h ?? 0, 0, LOOK.head.length - 1), b: int(l.b ?? 0, 0, LOOK.back.length - 1), f: int(l.f ?? 0, 0, LOOK.face.length - 1), s: int(l.s ?? 1, 0, LOOK.size.length - 1) };
+      if (r.nm) q.nm = str(r.nm);
+      if (r.tier) { if (!own(TIERS, r.tier)) throw 0; q.tier = r.tier; q.nm = q.nm || ''; q.tr = [...new Set(Array.isArray(r.tr) ? r.tr : [])]; if (q.tr.length > TIERS[q.tier].slots || !q.tr.every(t => own(TRAITS, t))) throw 0; if (r.aura && r.tier === 'boss') { if (!own(AURAS, r.aura)) throw 0; q.aura = r.aura; } if (!q.look) q.look = { m: -1, a: -1, h: 0, b: 0, f: 0, s: 1 }; }
+      return q;
+    });
+    return a;
+  }
+  const from43 = a => { a.sq.forEach(q => { q.cell = ((q.cell / 4) | 0) * COLS + q.cell % 4; }); return a; }; // 1판의 4x3 자리를 지금 자리로
+  const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
+  const write = (k, v) => { try { const t = JSON.stringify(v); localStorage.setItem(k, t); return localStorage.getItem(k) === t; } catch (e) { return false; } };
+  function saves() { // 다른 탭에서 바뀌었을 수 있으니 늘 새로 읽는다
+    const x = read(K_SAVES), out = []; if (x && Array.isArray(x.list)) for (const s of x.list.slice(0, MAXSAVE)) try { out.push({ id: String(s.id).slice(0, 24), at: Number(s.at) || 0, a: tidy(s.a) }); } catch (e) { }
+    return out;
+  }
+  const putSaves = l => write(K_SAVES, { v: 2, list: l });
+  let D = null, hist = [], draftOk = true;
+  const cur = () => D.a;
+  const keepDraft = () => { draftOk = write(K_DRAFT, { v: 2, a: D.a, from: D.from }); };
+  const edit = fn => { hist.push(JSON.stringify(D.a)); if (hist.length > 60) hist.shift(); fn(D.a); keepDraft(); };
+  const same = (a, b) => JSON.stringify(tidy(a)) === JSON.stringify(tidy(b));
+  const slot = () => D.from ? saves().find(s => s.id === D.from) : null;
+  const dirty = () => { const s = slot(); return s ? !same(s.a, D.a) : D.a.sq.length > 0 && !D.sample; };
+  const open_ = (a, from, sample) => { D = { a: cl(a), from: from || null, sample: !!sample }; delete D.a.memo; hist = []; moving = null; keepDraft(); };
+  /* 저장: 저장함에서 연 아미면 그 자리에 덮어쓰고, 아니면 새 칸에 넣는다 */
+  function store(asNew) {
+    const l = saves(), a = tidy(D.a); let s = !asNew && D.from ? l.find(x => x.id === D.from) : null;
+    if (!s && l.length >= MAXSAVE) { toast('저장함이 가득 찼어요. ' + MAXSAVE + '개까지 넣을 수 있어요.'); return false; }
+    if (s) { s.a = a; s.at = Date.now(); } else { s = { id: uid(), at: Date.now(), a }; l.unshift(s); }
+    if (!putSaves(l)) { codeBox(encode(a), '이 브라우저에 저장하지 못했어요. 저장 공간이 찼거나 막혀 있어요. 아래 아미 코드를 복사해 두면 나중에 불러올 수 있어요.'); return false; }
+    D.from = s.id; D.sample = false; keepDraft(); toast(jq(a.name, '을', '를') + ' 저장했어요.'); return true;
+  }
+
+  /* 아미 코드: 이름과 겉모습까지 담는다 */
+  const b64 = s => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const un64 = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)));
+  const pack = a => [FK.indexOf(a.f), a.name, a.pm, a.pa, a.sq.map(q => { const r = [UK.indexOf(q.u), q.cell, OK_.indexOf(q.ord)]; if (q.tier) { const l = q.look || {}; r.push(TK.indexOf(q.tier), (q.tr || []).map(t => RK.indexOf(t)), AK.indexOf(q.aura), q.nm || '', [l.m ?? -1, l.a ?? -1, l.h | 0, l.b | 0, l.f | 0, l.s ?? 1]); } return r; })];
+  const encode = a => { const p = b64(JSON.stringify(pack(a))); return 'ARMY2.' + p + '.' + (SIM.hash(p) % 46656).toString(36); };
+  function decode(t) {
+    const m = /ARMY([12])\.([\w-]{1,4000})\.([0-9a-z]+)/.exec(String(t).slice(0, 9000).replace(/\s+/g, '')); if (!m) throw '아미 코드가 아니에요. ARMY 로 시작하는 글을 통째로 붙여 주세요.';
+    if ((SIM.hash(m[2]) % 46656).toString(36) !== m[3]) throw '코드가 중간에 잘렸거나 바뀌었어요. 다시 복사해 주세요.';
+    try {
+      const at = (l, i) => { if (!Number.isInteger(i) || i < 0 || i >= l.length) throw 0; return l[i]; }, old = m[1] === '1';
+      const [f, name, pm, pa, sq] = JSON.parse(un64(m[2])); if (!Array.isArray(sq) || sq.length > COLS * ROWS) throw 0;
+      const x = { f: at(FK, f), name, pm, pa, sq: sq.map(r => { const q = { u: at(UK, r[0]), cell: r[1], ord: at(OK_, r[2]) }; if (old && !(r[1] < 12)) throw 0; if (r.length > 3) { q.tier = at(TK, r[3]); q.tr = r[4].map(i => at(RK, i)); if (r[5] !== -1) q.aura = at(AK, r[5]); q.nm = r[6]; const l = r[7]; q.look = { m: l[0], a: l[1], h: l[2], b: l[3], f: l[4], s: l[5] }; } return q; }) };
+      const a = tidy(old ? from43(x) : x), e = armyErrors(a); if (e.length) throw '규칙에 안 맞는 아미예요: ' + e[0]; return a;
+    } catch (e) { throw typeof e === 'string' ? e : '이 코드는 읽을 수 없어요.'; }
+  }
+  /* 전투에 영향을 주는 것만 모은 글. 같은 두 아미면 누가 돌려도 같은 순서와 같은 난수가 나온다. */
+  const core = a => a.f + '|' + a.sq.slice().sort((x, y) => x.cell - y.cell).map(q => [q.u, q.cell, q.ord, q.tier || '', (q.tr || []).slice().sort().join('+'), q.aura || ''].join()).join('|');
+  const norm = a => { const c = cl(a); c.sq.sort((x, y) => x.cell - y.cell); return c; };
+  function setup(mine, foe, round) { const a = core(mine), b = core(foe), first = a <= b; return { arms: first ? [norm(mine), norm(foe)] : [norm(foe), norm(mine)], me: first ? 0 : 1, seed: SIM.hash((first ? a + '#' + b : b + '#' + a) + '#' + round) }; }
+
+  /* 그림 조각 */
+  function mini(u, look, px, cls) { const d = Math.min(3, devicePixelRatio || 1), s = ART.sprite(u, look, Math.round(px * d)), W_ = s.w * .46, H_ = s.h * .92, c = document.createElement('canvas'); c.width = s.w; c.height = s.h; c.getContext('2d').drawImage(s.cut, W_ - s.cx, H_ - s.cy); c.style.width = s.w / d + 'px'; c.style.height = s.h / d + 'px'; if (cls) c.className = cls; return c; }
+  const fit = u => ['treant', 'beast', 'colos', 'heli', 'sun'].includes(u) ? .72 : ['hook', 'gulper', 'howler', 'puff'].includes(u) ? .8 : UNITS[u].big ? .82 : 1;
+  const lk = (a, q) => BATTLE.lookOf(a, q, !!q.tier);
+  const put = (el, u, look, px) => { el.replaceChildren(mini(u, look, px * fit(u))); };
+
+  let scr = 'build', moving = null, foe = null, foeTab = 'pre', lastRes = null, showFoe = false, live = null, round = 1;
+  const go = s => { scr = s; closeSheet(); render(); scrollTo(0, 0); };
+  function render() { if (live) { live.stop(); live = null; } ({ build, foes, fight, result })[scr](); }
+
+  /* ───────── 편성 ───────── */
+  function build() {
+    const a = cur(), c = armyCost(a), up = upCost(a), er = armyErrors(a), used = a.sq.length;
+    app.innerHTML = `<div class="wrap"><div class="top"><input id="nm" maxlength="14" aria-label="아미 이름" value="${esc(a.name)}"><button id="sv" class="${dirty() ? 'go' : 'quiet'}">저장</button><button class="quiet" id="box">저장함</button></div>
+    <p class="mut" id="st8">${!draftOk ? '이 브라우저는 저장이 막혀 있어요. 아미 코드로 보관해 주세요.' : dirty() ? (D.from ? '저장 안 한 변경이 있어요.' : '아직 저장함에 없는 아미예요.') : D.sample ? '견본 아미예요. 마음대로 고쳐 보세요.' : D.from ? '저장된 아미예요.' : ''}</p>
+    <div class="meters"><div class="meter ${c > LIMIT ? 'over' : ''}"><b>${c}</b> / ${LIMIT}점<div class="bar"><i style="width:${Math.min(100, c / LIMIT * 100)}%"></i></div></div><div class="meter ${up > UPCAP.v ? 'over' : ''}"><b>${up}</b> / ${UPCAP.v} 개량<div class="bar"><i style="width:${Math.min(100, up / UPCAP.v * 100)}%"></i></div></div></div>
+    <div class="mat"><div class="dir"><span>▲ 적이 있는 쪽, 앞줄</span><span>${moving !== null ? '옮길 칸을 누르세요' : used ? '' : '빈칸을 눌러 배치'}</span></div><div class="cells"></div></div>
+    <div class="row" style="margin-top:12px"><button class="quiet" id="undo" ${hist.length ? '' : 'disabled'}>되돌리기</button><button class="quiet" id="paint">아미 색칠</button><button class="quiet" id="rnd">무작위로 채우기</button></div>
+    <p class="mut" style="margin-top:14px"><b style="color:var(--ink)">${FACTIONS[a.f].name}의 특성, ${FACTIONS[a.f].trait}.</b> ${FACTIONS[a.f].desc} 유닛을 누르면 엘리트나 보스로 키울 수 있어요.</p>
+    ${er.length && used ? `<p class="bad" style="margin-top:10px">${er.map(esc).join(', ')}</p>` : ''}</div>
+    <div class="dock"><div>${foe && lastRes ? `<button class="quiet" id="toF">상대 바꾸기</button><button class="go grow" id="again" ${er.length ? 'disabled' : ''}>${esc(josa(foe.name, '과', '와'))} 재대결</button>` : `<button class="go grow" id="toF" ${er.length ? 'disabled' : ''}>싸울 상대 고르기</button>`}</div></div>`;
+    const cells = app.querySelector('.cells');
+    for (let i = 0; i < COLS * ROWS; i++) {
+      const q = a.sq.find(x => x.cell === i), b = document.createElement('button'); b.className = 'cell' + (q ? ' has ' + (q.tier || '') : '') + (moving === i ? ' pick' : ''); b.dataset.i = i;
+      if (q) { const u = UNITS[q.u]; b.innerHTML = `<span class="o">${ic(q.ord)}</span><span class="n">${u.n > 1 ? '×' + u.n : ''}</span><span class="lab">${esc(q.tier && q.nm ? q.nm : u.name)}<span>${q.tier ? TIERS[q.tier].name + ' ' + squadCost(q) : squadCost(q) + '점'}</span></span>`; b.prepend(mini(q.u, lk(a, q), (innerWidth >= 700 ? 54 : 39) * fit(q.u))); b.setAttribute('aria-label', u.name + ' ' + squadCost(q) + '점, 지침 ' + ORDERS[q.ord].name); }
+      else { b.innerHTML = '<span class="add">+</span>'; b.setAttribute('aria-label', ((i / COLS | 0) + 1) + '번째 줄 빈칸에 배치'); }
+      b.onclick = () => { if (moving !== null) { const from = moving; moving = null; if (from !== i) edit(a => { const x = a.sq.find(q => q.cell === from), y = a.sq.find(q => q.cell === i); if (x) x.cell = i; if (y) y.cell = from; }); return build(); } q ? squad(i) : shop(i); };
+      cells.append(b);
+    }
+    app.querySelector('#nm').onchange = e => { edit(a => { a.name = str(e.target.value).trim() || FACTIONS[a.f].name + ' 아미'; D.sample = false; }); build(); };
+    app.querySelector('#undo').onclick = () => { D.a = JSON.parse(hist.pop()); keepDraft(); build(); };
+    app.querySelector('#sv').onclick = () => { if (store() && scr === 'build') build(); };
+    app.querySelector('#box').onclick = armies; app.querySelector('#paint').onclick = paint; app.querySelector('#rnd').onclick = () => { edit(fill); build(); };
+    app.querySelector('#toF').onclick = () => go('foes'); const ag = app.querySelector('#again'); if (ag) ag.onclick = () => { round = 1; go('fight'); };
+  }
+  function openSheet(html) { sheet.innerHTML = html; sheet.hidden = veil.hidden = false; const x = sheet.querySelector('.x'); if (x) x.onclick = closeSheet; }
+  function closeSheet() { if (sheet.hidden) return; sheet.hidden = veil.hidden = true; if (scr === 'build') build(); }
+  veil.onclick = closeSheet; addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
+  const hd = t => `<div class="hd"><h2>${t}</h2><button class="x quiet" aria-label="닫기">×</button></div>`;
+
+  function shop(cell) {
+    const a = cur(), left = LIMIT - armyCost(a);
+    openSheet(hd('유닛 배치') + `<p class="mut" style="margin:2px 0 10px">남은 점수 ${left}점. 같은 유닛은 ${SAME}개까지 넣을 수 있어요.</p><div class="ulist"></div>`);
+    const L = sheet.querySelector('.ulist'), rowOf = (cell / COLS) | 0;
+    for (const k of ofF(a.f).sort((x, y) => Math.abs(UNITS[x].row - rowOf) - Math.abs(UNITS[y].row - rowOf))) {
+      const u = UNITS[k], b = document.createElement('button'), full = a.sq.filter(q => q.u === k).length >= SAME; b.disabled = full;
+      b.innerHTML = `<span class="stand"></span><span><b>${u.name}</b> ${u.n}기${u.fly ? ' <i class="tag">비행</i>' : ''}<small>${u.desc}</small></span><span class="pt" ${u.cost > left ? 'style="color:var(--foe)"' : ''}>${u.cost}</span>`; put(b.firstChild, k, BATTLE.lookOf(a, {}, false), 58);
+      b.onclick = () => { edit(a => a.sq.push({ u: k, cell, ord: u.rg >= 80 ? 'hold' : 'adv' })); closeSheet(); }; L.append(b);
+    }
+  }
+
+  let tab = 'up';
+  function squad(cell) {
+    const a = cur(), q = a.sq.find(x => x.cell === cell); if (!q) return closeSheet();
+    const u = UNITS[q.u], keep = sheet.hidden ? 0 : sheet.scrollTop, T = q.tier && TIERS[q.tier], b = SIM.stats(q, false), l = q.tier ? SIM.stats(q, true) : null;
+    const ch = fn => { edit(a => fn(a.sq.find(x => x.cell === cell), a)); squad(cell); };
+    const n = v => v >= 10 ? Math.round(v) : Math.round(v * 10) / 10, dps = s => u.heal ? n(s.heal / s.cd) : n(s.dm / s.cd);
+    const F_ = u.fly ? '비행 유닛이라 근접 공격을 35%만 받아요. ' : ''; const rows = [['체력', b.hp, l && l.hp], ...(b.sh ? [['보호막', b.sh, l && l.sh]] : []), ['장갑', b.ar, l && l.ar], ...(u.heal ? [] : [['한 발 피해', b.dm, l && l.dm]]), [u.heal ? '초당 치료' : '초당 피해', dps(b), l && dps(l)], ['사거리', b.rg, l && l.rg], ['이동', b.sp, l && l.sp]];
+    const cnt = t => a.sq.filter(x => x.tier === t && x !== q).length;
+    const tierBtn = t => { const lim = t && cnt(t) >= TIERS[t].max; return `<button data-t="${t || ''}" class="${(q.tier || '') === (t || '') ? 'on' : ''}" ${lim ? 'disabled' : ''}>${t ? TIERS[t].name : '기본'}<small>${t ? lim ? '자리 없음' : '+' + TIERS[t].cost + '점' : '공용'}</small></button>`; };
+    const sw = (key, v) => `<div class="sw">${LOOK.colors.map((c, i) => `<button data-${key}="${i}" class="${v === i ? 'on' : ''}" style="background:${c}" aria-label="색 ${i + 1}"></button>`).join('')}</div>`;
+    const lo = q.look || {}, chips = (key, arr, v) => `<div class="chips">${arr.map((x, i) => `<button data-${key}="${i}" class="${v === i ? 'on' : ''}">${x}</button>`).join('')}</div>`;
+    openSheet(`<div class="hd"><span class="stand" id="big"></span><div class="grow">${q.tier ? `<input class="txt" id="cn" maxlength="14" placeholder="이름 짓기" aria-label="캐릭터 이름" value="${esc(q.nm || '')}">` : `<h2>${u.name}</h2>`}<p class="mut" style="margin-top:4px">${q.tier ? u.name + ' ' + T.name + ', ' : ''}${squadCost(q)}점${u.n > 1 && q.tier ? ', 부하 ' + (u.n - 1) + '기' : u.n > 1 ? ', ' + u.n + '기' : ''}<br>아미 <span class="${armyCost(a) > LIMIT ? 'bad' : ''}">${armyCost(a)}/${LIMIT}</span>, 개량 <span class="${upCost(a) > UPCAP.v ? 'bad' : ''}">${upCost(a)}/${UPCAP.v}</span></p></div><button class="x quiet" aria-label="닫기">×</button></div>
+    ${q.tier ? `<div class="seg" style="margin:8px 0 4px"><button id="t1" class="${tab === 'up' ? 'on' : ''}">개량</button><button id="t2" class="${tab === 'look' ? 'on' : ''}">꾸미기</button></div>` : ''}
+    ${q.tier && tab === 'look' ? `<h3>몸 색</h3>${sw('m', lo.m)}<h3>장식 색</h3>${sw('a', lo.a)}<h3>머리</h3>${chips('h', LOOK.head, lo.h | 0)}<h3>등</h3>${chips('b', LOOK.back, lo.b | 0)}<h3>얼굴</h3>${chips('f', LOOK.face, lo.f | 0)}<h3>체격</h3>${chips('s', LOOK.size, lo.s ?? 1)}<p class="mut" style="margin:10px 0">겉모습은 능력치에 영향을 주지 않아요.</p><button id="dice" class="quiet">무작위로 꾸미기</button>` : `
+    <h3>지침</h3><div class="seg">${OK_.map(o => `<button data-o="${o}" class="${q.ord === o ? 'on' : ''}">${ic(o)} ${ORDERS[o].name}</button>`).join('')}</div><p class="mut" style="margin-top:6px">${ORDERS[q.ord].desc}</p>
+    <h3>등급</h3><div class="seg">${tierBtn()}${tierBtn('elite')}${tierBtn('boss')}</div><p class="mut" style="margin-top:6px">${q.tier ? '' : u.n > 1 ? '올리면 ' + u.n + '기 중 하나가 나만의 캐릭터가 돼요. ' : '올리면 이 유닛이 나만의 캐릭터가 돼요. '}${q.tier === 'boss' ? '보스가 쓰러지면 8초 동안 아군 전체의 공격이 20% 느려져요.' : ''}</p>
+    ${T ? `<h3>특성 ${(q.tr || []).length}/${T.slots}</h3><div class="traits">${RK.map(t => { const on = (q.tr || []).includes(t); return `<button data-r="${t}" class="${on ? 'on' : ''}" ${!on && (q.tr || []).length >= T.slots ? 'disabled' : ''}><em>${traitCost(q.u, q.tier, t, on ? q.tr.indexOf(t) : (q.tr || []).length)}</em>${TRAITS[t].name}<small>${TRAITS[t].desc}</small></button>`; }).join('')}</div><p class="mut" style="margin-top:6px">겹칠수록 세져서 둘째는 25%, 셋째는 50% 비싸요.</p>` : ''}
+    ${q.tier === 'boss' ? `<h3>오라 하나</h3><div class="traits">${AK.map(t => `<button data-u="${t}" class="${q.aura === t ? 'on' : ''}"><em>${AURAS[t].cost}</em>${AURAS[t].name}<small>${AURAS[t].desc}</small></button>`).join('')}</div>` : ''}
+    <h3>능력치</h3><p class="mut">${u.desc} ${F_}${u.boom && q.tier ? '키운 드론은 터지지 않고 폭탄을 떨어뜨려요.' : ''}</p><table><thead><tr><th></th><th>${l && u.n > 1 ? '부하' : '기본'}</th>${l ? `<th>${T.name}</th>` : ''}</tr></thead>${rows.map(r => `<tr><td>${r[0]}</td><td>${n(r[1])}</td>${l ? `<td><b>${n(r[2])}</b></td>` : ''}</tr>`).join('')}</table>`}
+    <div class="row" style="margin-top:18px"><button class="quiet grow" id="mv">옮기기</button><button class="quiet grow" id="cp">복제</button><button class="quiet grow bad" id="rm">빼기</button></div>`);
+    sheet.scrollTop = keep; put(sheet.querySelector('#big'), q.u, lk(a, q), 74);
+    const on = (s, f) => sheet.querySelectorAll(s).forEach(b => b.onclick = () => f(b.dataset)); const id = (i, f) => { const b = sheet.querySelector('#' + i); if (b) b.onclick = f; };
+    on('[data-o]', d => ch(q => { q.ord = d.o; }));
+    on('[data-t]', d => ch(q => { if (d.t) { q.tier = d.t; q.tr = (q.tr || []).slice(0, TIERS[d.t].slots); if (d.t !== 'boss') delete q.aura; if (!q.look) q.look = { m: -1, a: -1, h: d.t === 'boss' ? 2 : 5, b: 1, f: 0, s: 1 }; } else { delete q.tier; delete q.tr; delete q.aura; } }));
+    on('[data-r]', d => ch(q => { const i = (q.tr ||= []).indexOf(d.r); i < 0 ? q.tr.push(d.r) : q.tr.splice(i, 1); }));
+    on('[data-u]', d => ch(q => { if (q.aura === d.u) delete q.aura; else q.aura = d.u; }));
+    for (const k of ['m', 'a', 'h', 'b', 'f', 's']) on('[data-' + k + ']', d => ch(q => { q.look = q.look || {}; const v = +d[k]; q.look[k] = (k === 'm' || k === 'a') && q.look[k] === v ? -1 : v; }));
+    id('t1', () => { tab = 'up'; squad(cell); sheet.scrollTop = 0; }); id('t2', () => { tab = 'look'; squad(cell); sheet.scrollTop = 0; });
+    id('dice', () => ch(q => { const R = n => Math.floor(Math.random() * n), m = R(LOOK.colors.length); q.look = { m, a: (m + 1 + R(LOOK.colors.length - 1)) % LOOK.colors.length, h: R(LOOK.head.length), b: R(LOOK.back.length), f: R(LOOK.face.length), s: R(3) }; }));
+    id('mv', () => { moving = cell; closeSheet(); toast('옮길 칸을 누르세요. 다른 유닛이 있으면 자리를 바꿔요.'); });
+    id('cp', () => { const a = cur(), free = [...Array(COLS * ROWS).keys()].filter(i => !a.sq.some(x => x.cell === i)).sort((x, y) => Math.abs(((x / COLS) | 0) - ((cell / COLS) | 0)) - Math.abs(((y / COLS) | 0) - ((cell / COLS) | 0))); if (!free.length) return toast('빈칸이 없어요.'); if (a.sq.filter(x => x.u === q.u).length >= SAME) return toast('같은 유닛은 ' + SAME + '개까지예요.'); edit(a => a.sq.push({ u: q.u, cell: free[0], ord: q.ord })); closeSheet(); toast(josa(u.name, '을', '를') + ' 기본 등급으로 하나 더 놓았어요.'); });
+    id('rm', () => { edit(a => { a.sq = a.sq.filter(x => x.cell !== cell); }); closeSheet(); });
+    const cn = sheet.querySelector('#cn'); if (cn) cn.onchange = () => edit(a => { a.sq.find(x => x.cell === cell).nm = cn.value.trim(); });
+  }
+  function paint() {
+    const a = cur(), sw = (k, v) => `<div class="sw">${LOOK.colors.map((c, i) => `<button data-${k}="${i}" class="${v === i ? 'on' : ''}" style="background:${c}" aria-label="색 ${i + 1}"></button>`).join('')}</div>`;
+    openSheet(hd('아미 색칠') + `<div class="stand" style="width:100%;height:110px;display:flex;justify-content:center;align-items:flex-end" id="line"></div><h3>몸 색</h3>${sw('pm', a.pm)}<h3>장식 색</h3>${sw('pa', a.pa)}<p class="mut" style="margin-top:10px">고른 색을 한 번 더 누르면 종족 기본색으로 돌아가요. 따로 칠한 캐릭터는 그대로예요.</p>`);
+    const L = sheet.querySelector('#line'); ofF(a.f).slice(0, 6).forEach(k => { const c = mini(k, BATTLE.lookOf(a, {}, false), 56 * fit(k)); c.style.margin = '0 -26px 4px'; L.append(c); });
+    for (const k of ['pm', 'pa']) sheet.querySelectorAll('[data-' + k + ']').forEach(b => b.onclick = () => { edit(a => { const v = +b.dataset[k]; a[k] = a[k] === v ? -1 : v; }); paint(); });
+  }
+  let sure = null, inText = '', inErr = '';
+  const when = t => { if (!t) return ''; const d = new Date(t), p = n => String(n).padStart(2, '0'); return (d.getMonth() + 1) + '월 ' + d.getDate() + '일 ' + p(d.getHours()) + ':' + p(d.getMinutes()); };
+  /* 저장 안 한 변경이 있으면 먼저 묻는다 */
+  function guard(next) {
+    if (!dirty()) return next();
+    openSheet(hd('저장 안 한 변경이 있어요') + `<p style="margin:6px 0 16px">다른 아미를 열면 ${esc(jq(D.a.name, '의', '의'))} 변경이 사라져요.</p><div style="display:grid;gap:8px"><button class="go" id="g1">저장하고 열기</button><button class="quiet" id="g2">저장하지 않고 열기</button><button class="quiet" id="g3">그대로 두기</button></div>`);
+    sheet.querySelector('#g1').onclick = () => { if (store()) next(); }; sheet.querySelector('#g2').onclick = next; sheet.querySelector('#g3').onclick = closeSheet;
+  }
+  function armies() {
+    const l = saves();
+    openSheet(hd('저장함') + `<p class="mut" style="margin:2px 0 10px">이 기기의 이 브라우저에 저장돼요. 다른 기기로는 아미 코드로 옮겨요.</p>
+    <div class="row"><button class="go grow" id="now">${D.from && slot() ? '지금 아미 덮어쓰기' : '지금 아미 저장'}</button>${D.from && slot() ? '<button class="quiet grow" id="asnew">새 칸에 저장</button>' : ''}</div>
+    <h3>저장한 아미 ${l.length}</h3><div class="foes" id="sl">${l.length ? '' : '<p class="mut">아직 저장한 아미가 없어요.</p>'}</div>
+    <h3>코드로 가져오기</h3><div class="code" style="background:var(--pan2)"><textarea class="txt" id="ic" placeholder="ARMY 로 시작하는 글" aria-label="아미 코드" spellcheck="false">${esc(inText)}</textarea><p class="bad" role="alert">${esc(inErr)}</p><button id="ig" class="quiet">저장함에 넣기</button></div>
+    <h3>새 아미 만들기</h3><div class="chips">${FK.map(f => `<button data-f="${f}">${FACTIONS[f].name}</button>`).join('')}</div>
+    <h3>견본으로 시작하기</h3><div class="foes" id="sm"></div>`);
+    const L = sheet.querySelector('#sl'), keep = () => { const y = sheet.scrollTop; armies(); sheet.scrollTop = y; };
+    sheet.querySelector('#now').onclick = () => { if (store()) keep(); }; const an = sheet.querySelector('#asnew'); if (an) an.onclick = () => { if (store(true)) keep(); };
+    l.forEach(s => {
+      const d = document.createElement('div'); d.style.cssText = 'display:grid;gap:6px'; const a = cl(s.a); a.memo = when(s.at) + (s.id === D.from ? ', 지금 연 아미' : ''); const b = card(a, s.id === D.from); b.style.background = 'var(--pan2)'; b.setAttribute('aria-label', a.name + ' 불러오기');
+      b.onclick = () => guard(() => { open_(s.a, s.id); closeSheet(); if (scr !== 'build') go('build'); toast(jq(s.a.name, '을', '를') + ' 불러왔어요.'); });
+      const r = document.createElement('div'); r.className = 'row'; r.innerHTML = `<button class="quiet">불러오기</button><button class="quiet">코드 복사</button><button class="quiet bad">${sure === s.id ? '정말 지우기' : '지우기'}</button>`;
+      r.children[0].onclick = b.onclick; r.children[1].onclick = () => copyCode(s.a);
+      r.children[2].onclick = () => { if (sure !== s.id) { sure = s.id; return keep(); } sure = null; if (!putSaves(saves().filter(x => x.id !== s.id))) toast('지우지 못했어요.'); if (D.from === s.id) { D.from = null; keepDraft(); } keep(); };
+      d.append(b, r); L.append(d);
+    });
+    sheet.querySelector('#ic').oninput = e => { inText = e.target.value; };
+    sheet.querySelector('#ig').onclick = () => { inErr = ''; try { const a = decode(inText), l = saves(); if (l.length >= MAXSAVE) throw '저장함이 가득 찼어요.'; l.unshift({ id: uid(), at: Date.now(), a }); if (!putSaves(l)) throw '이 브라우저에 저장하지 못했어요.'; inText = ''; toast(jq(a.name, '을', '를') + ' 저장함에 넣었어요.'); } catch (e) { inErr = typeof e === 'string' ? e : '이 코드는 읽을 수 없어요.'; } keep(); };
+    sheet.querySelectorAll('[data-f]').forEach(b => b.onclick = () => guard(() => { open_(blank(b.dataset.f)); closeSheet(); if (scr !== 'build') go('build'); }));
+    SAMPLES.forEach(p => { const b = card(p); b.style.background = 'var(--pan2)'; b.onclick = () => guard(() => { open_(tidy(p), null, true); closeSheet(); }); sheet.querySelector('#sm').append(b); });
+  }
+  function card(a, on, hide) {
+    const b = document.createElement('button'); b.className = 'foe' + (on ? ' on' : ''); const up = a.sq.filter(q => q.tier);
+    b.innerHTML = `<span class="stand"></span><span><b>${esc(a.name)}</b><small>${FACTIONS[a.f].name}, ${armyCost(a)}점${hide ? '' : up.length ? ', ' + TK.slice().reverse().map(t => [TIERS[t].name, up.filter(q => q.tier === t).length]).filter(x => x[1]).map(x => x.join(' ')).join(' ') : ', 개량 없음'}</small>${a.memo ? `<small>${esc(a.memo)}</small>` : ''}</span>`;
+    const st = b.firstChild; if (hide) { st.textContent = '?'; st.style.cssText = 'font-size:40px;color:var(--dark);align-items:center'; } else { const seen = new Set(), top = a.sq.slice().sort((x, y) => squadCost(y) - squadCost(x)).filter(q => !seen.has(q.u) && seen.add(q.u)).slice(0, 3); for (const q of [top[1], top[0], top[2]]) if (q) st.append(mini(q.u, lk(a, q), 39 * fit(q.u))); }
+    return b;
+  }
+
+  /* 무작위 편성 */
+  function fill(a) {
+    const R = n => Math.floor(Math.random() * n), pool = ofF(a.f); let miss = 0;
+    const put_ = (u, tier) => { const free = [...Array(COLS * ROWS).keys()].filter(i => !a.sq.some(q => q.cell === i)); if (!free.length || a.sq.filter(q => q.u === u).length >= SAME) return false; free.sort((x, y) => Math.abs(((x / COLS) | 0) - UNITS[u].row) - Math.abs(((y / COLS) | 0) - UNITS[u].row) || Math.random() - .5); const q = { u, cell: free[0], ord: UNITS[u].rg >= 80 ? 'hold' : u === 'scout' && R(2) ? 'flank' : 'adv' }; if (tier) { q.tier = tier; q.tr = []; q.look = { m: R(14), a: R(14), h: R(8), b: R(6), f: R(5), s: 1 }; for (const t of RK.slice().sort(() => Math.random() - .5).slice(0, 1 + R(TIERS[tier].slots))) q.tr.push(t); if (tier === 'boss') q.aura = AK[R(4)]; } a.sq.push(q); if (armyErrors(a).length) { a.sq.pop(); return false; } return true; };
+    if (!a.sq.some(q => q.tier)) { const k = R(4); if (k === 1 || k === 3) put_(pool[R(12)], 'boss'); if (k > 1) for (let i = 0; i < 1 + R(3); i++) put_(pool[R(12)], 'elite'); }
+    while (miss < 40) if (!put_(pool[R(12)])) miss++;
+  }
+
+  /* ───────── 상대 ───────── */
+  let codeText = '', codeErr = '';
+  function foes() {
+    const a = cur(), others = saves().filter(s => s.id !== D.from && !armyErrors(s.a).length); app.innerHTML = `<div class="wrap"><div class="top"><h1 style="font-size:30px">싸울 상대</h1><button class="quiet" id="bk">편성으로</button></div>
+    <h2>다른 사람의 아미</h2><div class="code"><p>서로의 아미 코드를 주고받아 붙여요. 상대가 접속해 있지 않아도 되고, 두 사람이 각자 돌려도 결과가 같아요.</p><button id="cpc">내 아미 코드 복사</button><label for="cd" class="mut">상대에게 받은 코드</label><textarea class="txt" id="cd" placeholder="ARMY 로 시작하는 글" spellcheck="false">${esc(codeText)}</textarea><p class="bad" id="ce" role="alert">${esc(codeErr)}</p><button id="rd" class="go">상대 불러오기</button><div id="got"></div></div>
+    <h2>연습 상대</h2><div class="foes" id="pre"></div>${others.length ? '<h2>내 저장함</h2><div class="foes" id="own"></div>' : ''}</div>
+    <div class="dock"><div><button class="go grow" id="st" ${foe ? '' : 'disabled'}>${foe ? esc(foe.name) + ', 전투 시작' : '상대를 골라 주세요'}</button></div></div>`;
+    const $ = i => app.querySelector('#' + i), keep = () => { const y = scrollY; codeText = $('cd').value; foes(); scrollTo(0, y); };
+    $('bk').onclick = () => go('build'); $('cd').oninput = e => { codeText = e.target.value; };
+    $('cpc').onclick = () => copyCode(a);
+    $('rd').onclick = () => { codeErr = ''; try { foe = decode($('cd').value); foe.src = 'code'; showFoe = false; } catch (e) { codeErr = e; } keep(); };
+    if (foe && foe.src === 'code') { $('got').append(card(foe, true, !showFoe)); if (armyCost(foe) < LIMIT * .7) { const p = document.createElement('p'); p.className = 'bad'; p.style.marginTop = '8px'; p.textContent = armyCost(foe) + '점짜리 아미예요. 1,000점 때 만든 코드라면 상대가 많이 불리해요.'; $('got').append(p); } const r = document.createElement('div'); r.style.marginTop = '8px'; r.innerHTML = showFoe ? '' : '<p class="mut" style="margin-bottom:8px">배치를 모른 채 붙는 게 기본이에요.</p><button class="quiet">상대 배치 미리 보기</button>'; if (!showFoe) r.lastChild.onclick = () => { showFoe = true; keep(); }; else r.append(peek(foe)); $('got').append(r); }
+    PRESETS.forEach((p, i) => { const on = foe && foe.src === 'p' + i, b = card(p, on); b.onclick = () => { foe = cl(p); foe.src = 'p' + i; keep(); }; $('pre').append(b); if (on) $('pre').append(peek(p)); });
+    const rb = document.createElement('button'); rb.className = 'quiet'; rb.textContent = '무작위 상대 뽑기'; rb.onclick = () => { const f = blank(FK[Math.floor(Math.random() * 4)]); f.name = '무작위 ' + FACTIONS[f.f].name; f.pm = Math.floor(Math.random() * 14); fill(f); foe = f; f.src = 'rnd'; keep(); }; $('pre').append(rb); if (foe && foe.src === 'rnd') $('pre').append(card(foe, true), peek(foe));
+    if ($('own')) others.forEach(s => { const on = foe && foe.src === 'o' + s.id, b = card(s.a, on); b.onclick = () => { foe = cl(s.a); foe.src = 'o' + s.id; keep(); }; $('own').append(b); if (on) $('own').append(peek(s.a)); });
+    $('st').onclick = () => { round = 1; go('fight'); };
+  }
+  function copyCode(a) { const c = encode(a), ok = () => toast('‘' + a.name + '’ 코드를 복사했어요.'), no = () => codeBox(c); try { navigator.clipboard.writeText(c).then(ok, no); } catch (e) { no(); } }
+  function codeBox(c, why) { openSheet(hd('내 아미 코드') + `<p class="mut" style="margin:4px 0 8px">${esc(why || '자동 복사가 막혀 있어요. 아래 글을 길게 눌러 복사해 주세요.')}</p><textarea class="txt" id="cx" readonly style="min-height:140px">${esc(c)}</textarea>`); const t = sheet.querySelector('#cx'); t.focus(); t.select(); }
+  /* 상대 배치를 뒤집어 보여준다: 아래쪽이 우리와 마주 보는 앞줄 */
+  function peek(a) {
+    const d = document.createElement('div'); d.className = 'mat'; d.style.margin = '0'; d.style.borderRadius = '12px'; d.innerHTML = '<div class="dir"><span>상대 뒷줄</span></div><div class="cells"></div><div class="dir" style="padding:6px 4px 0"><span>▼ 우리와 마주 보는 앞줄</span></div>';
+    for (let i = COLS * ROWS - 1; i >= 0; i--) { const q = a.sq.find(x => x.cell === i), c = document.createElement('div'); c.className = 'cell' + (q ? ' has ' + (q.tier || '') : ''); c.style.height = '78px'; if (q) { c.innerHTML = `<span class="o">${ic(q.ord)}</span><span class="n">${UNITS[q.u].n > 1 ? '×' + UNITS[q.u].n : ''}</span><span class="lab">${esc(q.tier ? BATTLE.nameOf(q) : UNITS[q.u].name)}</span>`; const m = mini(q.u, lk(a, q), 36 * fit(q.u)); m.style.bottom = q.tier ? '31px' : '20px'; c.prepend(m); } d.children[1].append(c); }
+    return d;
+  }
+
+  /* ───────── 전투 ───────── */
+  let speed = 1;
+  function fight() {
+    const a = cur(), f = foe, su = setup(a, f, round), SP = [.5, 1, 2, 4];
+    app.innerHTML = `<div class="fight"><div class="hud"><div class="names"><span style="color:var(--me)">${esc(a.name)}</span><b class="clock">0초</b><span style="color:var(--foe)">${esc(f.name)}</span></div><div class="tug"><div><i></i></div><div><i></i></div></div><div class="now" aria-hidden="true"><span></span><span></span></div></div><div class="stage"><div class="call"></div><div class="info" hidden></div></div><div class="ctl"><button id="ps">멈춤</button><div class="seg">${SP.map(s => `<button data-s="${s}" class="${speed === s ? 'on' : ''}">×${s}</button>`).join('')}</div><button id="sk">결과</button></div></div>`;
+    let ps = false; live = BATTLE.start(app.querySelector('.fight'), su.arms, su.me, su.seed, R => { live = null; lastRes = { S: R, me: su.me, arms: su.arms, round }; go('result'); }); live.speed(speed);
+    app.querySelector('#ps').onclick = e => { ps = !ps; live.pause(ps); e.target.textContent = ps ? '계속' : '멈춤'; }; app.querySelector('#sk').onclick = () => live && live.skip();
+    app.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { speed = +b.dataset.s; live.speed(speed); app.querySelectorAll('[data-s]').forEach(x => x.classList.toggle('on', x === b)); });
+  }
+
+  /* ───────── 결과 ───────── */
+  const pc = x => Math.round(x * 100) + '%';
+  const helper = l => { const u = UNITS[l.u]; return !!(u.heal || u.guard || u.haste || u.link || u.mark || u.decoy || u.raise); };
+  /* 승부처: 두 쪽의 남은 전력 차가 이긴 쪽으로 가장 크게 벌어진 6초(뒤집힌 적이 있으면 그 뒤에서) */
+  function turning(R, me) {
+    const s = R.win === me ? 1 : -1, d = R.tl.map(p => p[1 + me] / R.pts0[me] - p[2 - me] / R.pts0[1 - me]), N = 12; if (R.win < 0 || d.length < N + 2) return null;
+    let from = 0; d.forEach((v, i) => { if (v * s <= .01) from = i; }); // 마지막으로 앞선 쪽이 바뀐 뒤만 본다
+    let b = 0, bi = -1; for (let i = Math.min(Math.max(0, from - N), d.length - N - 1); i + N < d.length; i++) { const v = (d[i + N] - d[i]) * s; if (v > b) { b = v; bi = i; } } if (bi < 0) return null;
+    const t0 = R.tl[bi][0], t1 = R.tl[bi + N][0], W = R.win, lost = R.sq[1 - W].filter(l => l.dead !== null && l.dead >= t0 - .5 && l.dead <= t1 + .5).sort((x, y) => y.cost - x.cost), g = R.sq[W].map((l, i) => [l, R.ks[bi + N][W][i] - R.ks[bi][W][i]]).sort((x, y) => y[1] - x[1])[0];
+    return { t0, t1, gap: b, lost, top: g && g[1] > 20 ? g : null };
+  }
+  function turnText(R, me) {
+    const t = turning(R, me); if (!t) return ''; const won = R.win === me, nm = l => '‘' + BATTLE.nameOf(l.q) + '’'; const L = t.lost.slice(0, 2).map(nm).join(', ');
+    return `<li class="${won ? 'up' : 'dn'}"><b>승부처는 ${Math.round(t.t0)}초에서 ${Math.round(t.t1)}초</b>${esc('이 6초에 전력 차가 ' + Math.round(t.gap * 100) + '%p 벌어졌어요.' + (t.top ? ' ' + (won ? '내 ' : '상대 ') + jq(BATTLE.nameOf(t.top[0].q), '이', '가') + ' ' + Math.round(t.top[1]) + '점어치를 잡았' + (L ? '고, ' : '어요.') : L ? ' ' : '') + (L ? (won ? '상대 ' : '내 ') + L + (t.lost.length > 2 ? ' 등 ' + t.lost.length + '개 부대가' : ' 부대가') + ' 전멸했어요.' : ''))}</li>`;
+  }
+  function explain(R, me) {
+    const M = R.sq[me], F = R.sq[1 - me], won = R.win === me, sum = (l, k) => l.reduce((s, x) => s + x[k], 0), out = [], nm = l => BATTLE.nameOf(l.q), T = R.t;
+    const push = (w, good, t, d) => out.push({ w, good, t, d });
+    const eff = L => { const d = sum(L, 'dealt'), b = sum(L, 'blocked'), o = sum(L, 'over'), all = d + b + o || 1; return { d, b: b / all, o: o / all }; }, em = eff(M), ef = eff(F);
+    if (em.b > .28 && em.b > ef.b + .06) push(1.2 + (em.b - ef.b) * 5, false, '공격의 ' + pc(em.b) + '가 장갑에 막혔어요', '상대 공격은 ' + pc(ef.b) + '만 막혔어요. 한 발이 큰 유닛, 관통, 장갑을 무시하는 불이나 독이 부족했어요.');
+    if (ef.b > .28 && ef.b > em.b + .06) push(1.2 + (ef.b - em.b) * 5, true, '우리 장갑이 상대 공격의 ' + pc(ef.b) + '를 막았어요', '우리 공격은 ' + pc(em.b) + '만 막혔어요.');
+    if (em.o > .24 && em.o > ef.o + .06) push(1 + (em.o - ef.o) * 5, false, '피해의 ' + pc(em.o) + '가 남아돌았어요', '이미 쓰러질 적에게 너무 큰 한 발을 썼어요. 작은 적이 많을 땐 폭발이나 연사가 나아요.');
+    if (ef.o > .24 && ef.o > em.o + .06) push(1 + (ef.o - em.o) * 5, true, '상대 피해의 ' + pc(ef.o) + '가 남아돌았어요', '상대의 큰 한 발을 작은 유닛이 대신 받아 줬어요.');
+    const boss = (L, mine) => { for (const b of L) if (b.q.tier === 'boss') { const dt = b.bdead, who = (mine ? '내 보스 ‘' : '상대 보스 ‘') + nm(b) + '’', k = b.kill / b.cost; if (dt !== null && dt < T * .5) push(1.7 - dt / T, !mine, who + josa(nm(b), '이', '가').slice(nm(b).length) + ' ' + Math.round(dt) + '초에 쓰러졌어요', b.cost + '점을 쓴 부대가 ' + Math.round(b.kill) + '점어치를 잡았고, 그 뒤 8초 동안 전군의 공격이 느려졌어요.'); else if (k > 1.4) push(.7 + k * .45, mine, who + ' 부대가 값의 ' + k.toFixed(1) + '배를 잡았어요', b.cost + '점으로 ' + (mine ? '적 ' : '우리 ') + Math.round(b.kill) + '점어치를 쓰러뜨렸어요.'); else if (k < .4 && dt === null && !helper(b)) push(1, !mine, who + ' 부대가 값을 못 했어요', b.cost + '점을 쓰고 ' + Math.round(b.kill) + '점어치만 잡았어요.'); } };
+    boss(M, true); boss(F, false);
+    const best = L => L.filter(l => l.q.tier !== 'boss' && l.kill > 60).sort((x, y) => y.kill / y.cost - x.kill / x.cost)[0], bm = best(M), bf = best(F);
+    if (bm && bm.kill / bm.cost > 1.1) push(.55 + bm.kill / bm.cost * .4, true, '‘' + nm(bm) + '’의 활약이 컸어요', bm.cost + '점으로 적 ' + Math.round(bm.kill) + '점어치를 잡았어요.');
+    if (bf && bf.kill / bf.cost > 1.1) push(.55 + bf.kill / bf.cost * .4, false, '상대 ' + jq(nm(bf), '을', '를') + ' 못 막았어요', bf.cost + '점짜리가 우리 ' + Math.round(bf.kill) + '점어치를 잡았어요.' + (bf.dead === null ? ' 끝까지 살아 있었어요.' : ''));
+    const idle = M.filter(l => !helper(l) && !UNITS[l.u].hide && (l.first === null || l.first > Math.max(9, T * .45))); if (idle.length) { const c = sum(idle, 'cost'); push(.6 + c / 260, false, c + '점어치가 늦게 싸웠어요', (idle.length > 1 ? '‘' + nm(idle[0]) + '’ 등 ' + idle.length + '개 부대는 ' : jq(nm(idle[0]), '은 ', '는 ')) + (idle[0].first === null ? '피해를 한 번도 못 줬어요.' : Math.round(idle[0].first) + '초가 되어서야 첫 피해를 줬어요.') + ' 더 앞에 두거나 지침을 바꿔 보세요.'); }
+    const early = M.filter(l => l.dead !== null && l.dead < T * .4 && l.kill < l.cost * .35); if (early.length) push(.7 + sum(early, 'cost') / 300, false, early.length > 1 ? early.length + '개 부대가 초반에 값없이 전멸했어요' : '‘' + nm(early[0]) + '’ 부대가 ' + Math.round(early[0].dead) + '초 만에 전멸했어요', '합쳐서 ' + sum(early, 'cost') + '점을 잃고 ' + Math.round(sum(early, 'kill')) + '점어치만 잡았어요. 앞줄이 먼저 맞도록 자리를 바꿔 보세요.');
+    const hm = sum(M, 'heal') + R.regen[me], hf = sum(F, 'heal') + R.regen[1 - me]; if (hf > em.d * .22) push(.7 + hf / em.d, false, '상대가 피해의 ' + pc(hf / em.d) + '를 되돌렸어요', '재생, 치료, 보호막 때문이에요. 피해를 한 곳에 몰아 빨리 끝내야 해요.'); if (hm > ef.d * .22) push(.7 + hm / ef.d, true, '받은 피해의 ' + pc(hm / ef.d) + '를 되돌렸어요', '재생, 치료, 보호막이 버텨 줬어요.');
+    const cc = R.ccIn[me] / R.pts0[me], cf = R.ccIn[1 - me] / R.pts0[1 - me]; if (cc > 1.2 && cc > cf) push(.6 + cc * .25, false, '기절과 속박에 오래 묶였어요', '아미 전체로 평균 ' + cc.toFixed(1) + '초를 못 움직였어요. 비싼 유닛 하나에 몰수록 더 아파요.'); if (cf > 1.2 && cf > cc) push(.6 + cf * .25, true, '기절과 속박이 잘 먹혔어요', '상대 아미가 평균 ' + cf.toFixed(1) + '초 동안 못 움직였어요.');
+    out.sort((a, b) => b.w - a.w); const main = out.filter(o => o.good === won), sub = out.filter(o => o.good !== won); const pick = [...main.slice(0, 2), ...sub.slice(0, 1)]; if (pick.length < 3) for (const o of out) if (!pick.includes(o) && pick.length < 3) pick.push(o); return pick;
+  }
+  function result() {
+    const { S: R, me, round: rd } = lastRes, a = cur(), won = R.win === me, draw = R.win < 0, left = R.left.map((p, i) => p / R.pts0[i]), why = explain(R, me);
+    app.innerHTML = `<div class="wrap"><div class="res ${draw ? 'd' : won ? 'w' : 'l'}"><h1>${draw ? '무승부' : won ? '승리' : '패배'}</h1><p>${esc(foe.name)} 상대로 ${Math.round(R.t)}초. 내 전력 ${pc(left[me])}, 상대 ${pc(left[1 - me])} 남음</p></div>
+    <h2>${draw ? '무엇이 갈랐나' : won ? '이긴 까닭' : '진 까닭'}</h2><ul class="why">${turnText(R, me)}${why.map(w => `<li class="${w.good ? 'up' : 'dn'}"><b>${esc(w.t)}</b>${esc(w.d)}</li>`).join('') || '<li>전력이 비슷하게 닳다가 끝에서 갈렸어요.</li>'}</ul>
+    <h2>전력이 줄어든 흐름</h2><p class="mut">밝은 띠가 승부처예요.</p><svg class="chart" role="img" aria-label="시간에 따른 양쪽 전력"></svg>
+    <div class="trial"><div id="tr"><p>이번 결과가 운이었는지 실력이었는지, 같은 두 아미로 100판을 돌려 볼 수 있어요.</p><button id="hun" style="margin-top:10px">100판 돌려보기</button></div></div>
+    <h2>부대별 성과</h2><div class="seg" style="margin-bottom:12px"><button class="on" id="s0">내 아미</button><button id="s1">${esc(foe.name)}</button></div><p class="mut" style="margin-bottom:10px">막대는 부대가 잡은 적의 점수예요. 흰 선이 그 부대의 값이라, 선을 넘으면 제값을 한 거예요.</p><div class="con"></div></div>
+    <div class="dock"><div><button class="quiet" id="nx">다시 싸우기</button><button class="go grow" id="fx">아미 고치기</button></div></div>`;
+    const $ = i => app.querySelector('#' + i), sv = app.querySelector('.chart');
+    const chart = () => { const w = sv.clientWidth, h = 150, X = t => 8 + t / R.t * (w - 16), Y = v => 14 + (1 - v) * (h - 36), ln = s => R.tl.map((p, i) => (i ? 'L' : 'M') + X(p[0]).toFixed(1) + ' ' + Y(p[1 + s] / R.pts0[s]).toFixed(1)).join(''); const st = 'M' + X(0) + ' ' + Y(1); const mk = [me, 1 - me].map(s => { const t = R.bossDead[s]; if (t === null) return ''; const p = R.tl.reduce((b, q) => Math.abs(q[0] - t) < Math.abs(b[0] - t) ? q : b), x = X(t), y = Y(p[1 + s] / R.pts0[s]); return `<circle cx="${x}" cy="${y}" r="5" fill="${s === me ? '#ffd054' : '#ff7d66'}" stroke="#13444a" stroke-width="2"/><text x="${x > w / 2 ? x - 9 : x + 9}" y="${s === me ? Math.min(h - 28, y + 5) : Math.max(12, y - 8)}" text-anchor="${x > w / 2 ? 'end' : 'start'}">${s === me ? '내' : '상대'} 보스 전사</text>`; }).join(''); const tp = turning(R, me); sv.innerHTML = `${tp ? `<rect x="${X(tp.t0)}" y="8" width="${X(tp.t1) - X(tp.t0)}" height="${h - 30}" fill="#fff6e4" opacity=".16"/>` : ''}<path d="M8 ${h - 22}H${w - 8}" stroke="#3a8580"/><path d="${st}${ln(1 - me).replace('M', 'L')}" fill="none" stroke="#ff7d66" stroke-width="3" stroke-linejoin="round"/><path d="${st}${ln(me).replace('M', 'L')}" fill="none" stroke="#ffd054" stroke-width="3" stroke-linejoin="round"/>${mk}<text x="8" y="${h - 5}">0초</text><text x="${w - 8}" y="${h - 5}" text-anchor="end">${Math.round(R.t)}초</text><text x="${w / 2}" y="${h - 5}" text-anchor="middle">노랑 나, 주황 상대</text>`; }; chart();
+    const con = s => { const el = app.querySelector('.con'), L = R.sq[s].slice().sort((x, y) => y.kill / y.cost - x.kill / x.cost), mx = Math.max(...R.sq[0].concat(R.sq[1]).map(l => Math.max(l.kill, l.cost))); el.className = 'con' + (s === me ? '' : ' foeS'); el.innerHTML = L.map(l => `<div><span class="m"></span><div><div class="t"><b>${esc(BATTLE.nameOf(l.q))}</b><span>${UNITS[l.u].heal || UNITS[l.u].guard ? '치료·보호 ' + Math.round(l.heal) + ', ' : l.back ? l.back + '기 되살림, ' : l.made ? l.made + '기 불러냄, ' : helper(l) ? '지원, ' : ''}${Math.round(l.kill)}점 잡음${l.dead === null ? '' : ', ' + Math.round(l.dead) + '초 전멸'}</span></div><div class="bar" style="position:relative;overflow:visible"><i style="width:${l.kill / mx * 100}%"></i><span style="position:absolute;top:-3px;bottom:-3px;width:3px;background:#fff;left:${l.cost / mx * 100}%"></span></div></div></div>`).join(''); [...el.querySelectorAll('.m')].forEach((m, i) => m.append(mini(L[i].u, BATTLE.lookOf(lastRes.arms[s], L[i].q, !!L[i].q.tier), 34 * fit(L[i].u)))); };
+    con(me); $('s0').onclick = () => { con(me); $('s0').className = 'on'; $('s1').className = ''; }; $('s1').onclick = () => { con(1 - me); $('s1').className = 'on'; $('s0').className = ''; };
+    $('fx').onclick = () => go('build'); $('nx').onclick = () => { round = rd + 1; go('fight'); };
+    $('hun').onclick = () => { const N = 100, box = $('tr'); let i = 0, w = 0, d = 0; const arms = lastRes.arms, tick = () => { if (!box.isConnected) return; const t0 = performance.now(); while (i < N && performance.now() - t0 < 40) { const r = SIM.run(arms, SIM.hash('hun' + i)); if (r.win === me) w++; else if (r.win < 0) d++; i++; } if (i < N) { box.innerHTML = `<p>${i}판째 계산 중</p><div class="bar" style="height:8px;background:#0d3236;border-radius:4px;margin-top:8px"><i style="width:${i}%"></i></div>`; setTimeout(tick); } else box.innerHTML = `<p><span class="big">${w}%</span> 100판 중 ${w}승 ${N - w - d}패${d ? ' ' + d + '무' : ''}</p><p style="margin-top:6px">${w >= 80 ? '편성에서 이미 크게 앞서요.' : w >= 60 ? '유리하지만 질 때도 꽤 있어요.' : w > 40 ? '거의 반반이에요. 이번 판은 운이 갈랐다고 봐도 돼요.' : w > 20 ? '불리해요. 부대 한둘만 바꿔도 뒤집힐 수 있어요.' : '편성에서 밀려요. 유닛 구성을 바꾸는 게 좋아요.'}</p>`; }; tick(); };
+  }
+
+  /* 시작 */
+  /* 시작: 만지던 아미가 있으면 그대로 잇고, 없으면 견본으로 연다. 1판 저장이 있으면 저장함으로 옮긴다(원래 것은 그대로 둔다). */
+  (() => {
+    if (!read(K_SAVES)) { const o = read(K_OLD); if (o && Array.isArray(o.list)) { const l = []; for (const a of o.list.slice(0, MAXSAVE)) try { l.push({ id: uid(), at: 0, a: tidy(from43(cl(a))) }); } catch (e) { } if (l.length) putSaves(l); } }
+    const d = read(K_DRAFT); try { D = { a: tidy(d.a), from: typeof d.from === 'string' ? d.from : null, sample: false }; } catch (e) { D = null; }
+    if (!D) open_(tidy(SAMPLES[0]), null, true);
+    render();
+  })();
+  window.__t = { encode, decode, core, setup, explain, cur, fill, blank };
+}
