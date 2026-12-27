@@ -113,7 +113,7 @@
   addEventListener('pointerdown', e => { if (!e.target.closest('.pop')) closeMenu(); }, true); addEventListener('scroll', () => { const m = document.querySelector('.pop'); if (m && Math.abs(scrollY - m._y) > 30) closeMenu(); }, { passive: true }); addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(); });
   /* 역할 화면은 한 겹 들어간 화면이라, 폰의 뒤로 단추로도 목록에 돌아온다 */
   const enter = r => { view = r; history.pushState({ r }, ''); build(); scrollTo(0, 0); }, leave = () => { if (history.state && history.state.r) history.back(); else { view = 'list'; build(); } };
-  addEventListener('popstate', () => { if (scr === 'build' && ROLEK.includes(view)) { view = 'list'; build(); scrollTo(0, 0); } });
+  addEventListener('popstate', () => { if (!sheet.hidden) { if (ROLEK.includes(view)) history.pushState({ r: view }, ''); return closeSheet(); } if (scr === 'build' && ROLEK.includes(view)) { view = 'list'; build(); scrollTo(0, 0); } });
   const ROLEK = ['hero', ...Object.keys(ROLES)], redo = () => { const y = scrollY; build(); scrollTo(0, y); };
   const canAdd = u => { const a = cur(); return a.sq.length >= MAXU ? '부대는 ' + MAXU + '개까지예요.' : a.sq.filter(q => q.u === u).length >= SAME ? '같은 유닛은 ' + SAME + '개까지예요.' : ''; };
   function add(u, tier) {
@@ -128,12 +128,12 @@
   function rolePage(r) {
     const a = cur(), hero = r === 'hero', T = TEXT.roles[r], c = armyCost(a), left = LIMIT - c;
     app.innerHTML = `<div class="wrap"><div class="top sticky"><button class="quiet arrow" id="bk" aria-label="목록으로">←</button><span class="total ${c > LIMIT ? 'over' : ''}"><b>${c}</b> / ${LIMIT}점${hero ? '<br><small>개량 ' + upCost(a) + ' / ' + UPCAP.v + '</small>' : ''}</span></div>
-    <h2 style="margin:10px 0 4px">${T.name}</h2><p class="mut" style="margin-bottom:10px">${hero ? '부대 하나를 골라 엘리트나 보스로 넣어요. 특성과 겉모습은 목록에서 눌러 고쳐요.' : T.desc}</p><div class="rows" id="ul"></div></div>
+    <h2 style="margin:10px 0 4px">${T.name}</h2><p class="mut" style="margin-bottom:10px">${hero ? '엘리트나 보스로 키운 나만의 캐릭터를 넣어요.' : T.desc} 유닛을 누르면 정보가 나와요.</p><div class="rows" id="ul"></div></div>
     <div class="dock"><div><button class="quiet" id="undo" ${hist.length ? '' : 'disabled'}>되돌리기</button><button class="go grow" id="ok">목록으로</button></div></div>`;
     const L = app.querySelector('#ul');
     for (const k of hero ? ofF(a.f) : ofF(a.f).filter(u => roleOf(u) === r)) {
-      const u = UNITS[k], mine = a.sq.filter(q => q.u === k && (hero ? q.tier : !q.tier)), n = mine.length, full = !!canAdd(k), d = document.createElement('div'); d.className = 'rowx' + (n ? ' has' : ''); d.dataset.u = k; d.append(pic(k, BATTLE.lookOf(a, {}, false)));
-      const t = document.createElement('span'); t.className = 'tx'; t.innerHTML = `<b>${u.name}</b> ${u.n > 1 ? '(' + u.n + ')' : ''}${u.fly ? ' <i class="tag">비행</i>' : ''}<em>${u.cost}점${n ? ' / ×' + n : ''}</em><small>${u.desc}</small>`; d.append(t);
+      const u = UNITS[k], mine = a.sq.filter(q => q.u === k && (hero ? q.tier : !q.tier)), n = mine.length, full = !!canAdd(k), d = document.createElement('div'); d.className = 'rowx' + (n ? ' has' : ''); d.dataset.u = k; const nf = document.createElement('button'); nf.className = 'in'; nf.append(pic(k, BATTLE.lookOf(a, {}, false))); nf.onclick = () => info(k, hero ? 'elite' : '');
+      const t = document.createElement('span'); t.className = 'tx'; t.innerHTML = `<b>${u.name}</b> ${u.n > 1 ? '(' + u.n + ')' : ''}${u.fly ? ' <i class="tag">비행</i>' : ''}<em>${u.cost}점${n ? ' / ×' + n : ''}</em><small>${u.desc}</small>`; nf.append(t); d.append(nf);
       const m = document.createElement('button'), pl = document.createElement('button'); m.className = 'rnd'; m.textContent = '−'; m.setAttribute('aria-label', u.name + ' 하나 빼기'); m.hidden = !n; pl.className = 'rnd pl'; pl.textContent = '+'; pl.setAttribute('aria-label', u.name + ' 넣기'); pl.disabled = full;
       m.onclick = () => { edit(a => { for (let i = a.sq.length - 1; i >= 0; i--) if (a.sq[i].u === k && (hero ? a.sq[i].tier : !a.sq[i].tier)) { a.sq.splice(i, 1); break; } }); redo(); };
       pl.onclick = () => hero ? menu(pl, TK.map(t => { const no = a.sq.filter(q => q.tier === t).length >= TIERS[t].max; return [TIERS[t].name, no ? '자리 없음' : u.cost + TIERS[t].cost + '점', () => add(k, t), 0, no]; })) : add(k); d.append(m, pl); L.append(d);
@@ -171,30 +171,55 @@
     const L = sheet.querySelector('.maps'), row = (i, t, d) => { const b = document.createElement('button'); b.className = fsel === i ? 'on' : ''; if (i === null) { const q = document.createElement('span'); q.className = 'q'; q.textContent = '?'; b.append(q); } else b.append(FIELD.thumb(i, 58)); const s = document.createElement('span'); s.innerHTML = '<b>' + t + '</b><small>' + d + '</small>'; b.append(s); b.onclick = () => { fsel = i; closeSheet(); render(); }; L.append(b); };
     row(null, '무작위', '게임을 시작할 때마다 여섯 가운데 하나가 나와요.'); FIELDS.forEach((m, i) => row(i, m.name, m.desc));
   }
-  function openSheet(html) { sheet.innerHTML = html; sheet.hidden = veil.hidden = false; const x = sheet.querySelector('.x'); if (x) x.onclick = closeSheet; }
+  function openSheet(html) { if (sheet.hidden && !history.state) history.pushState({ s: 1 }, ''); sheet.innerHTML = html; sheet.hidden = veil.hidden = false; const x = sheet.querySelector('.x'); if (x) x.onclick = closeSheet; }
   function closeSheet() { if (sheet.hidden) return; sheet.hidden = veil.hidden = true; if (scr === 'build') build(); }
   veil.onclick = closeSheet; addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
   const hd = t => `<div class="hd"><h2>${t}</h2><button class="x quiet" aria-label="닫기">×</button></div>`;
 
   let tab = 'up';
+  /* 유닛 정보란. 수치는 모두 전투가 쓰는 SIM.stats 와 data.js 에서 읽는다 */
+  const num = v => v >= 10 ? Math.round(v) : Math.round(v * 10) / 10;
+  function skills(q) {
+    const u = UNITS[q.u], s = SIM.stats(q, !!q.tier), pw = s.pw, o = [], K = TEXT.skills, A = (k, v, w) => o.push(K[k].replace('{v}', typeof v === 'number' ? num(v) : v).replace('{w}', w));
+    for (const k of ['pull', 'swoop', 'hide', 'cone', 'line']) if (u[k]) A(k);
+    if (u.boom) A(q.tier ? 'bomber' : 'boom'); if (u.build) A('build', u.build / pw); if (u.decoy) A('decoy', u.decoy / pw); if (u.spawn) A('spawn', s.spawn); for (const k of ['gulp', 'hook', 'fear', 'raise']) if (u[k]) A(k, u[k] / pw);
+    if (u.guard) A('guard', s.guard, u.guard); if (u.haste) A('haste', Math.min(.4, u.haste * pw) * 100); if (u.link) A('link', Math.min(.45, u.link * pw) * 100);
+    if (u.stun) A('stun', s.stun); if (u.rootT || u.rootB) A('root', u.rootT || u.rootB); if (u.charm) A('charm', u.charm * Math.sqrt(pw)); if (u.mark) A('mark', Math.min(.5, u.mark * pw) * 100); if (u.infect) A('infect', u.infect); if (u.zone) A('zone', u.zone);
+    if (u.shred) A('shred', u.shred * (q.tier ? 1.5 : 1)); if (u.ramp) A('ramp', u.ramp); if (u.chain) A('chain', u.chain + (pw > 1.25 ? 2 : 0));
+    if (s.splash) A('splash', s.splash); if (s.dot) A('dot', s.dot); if (u.pure) A('pure'); if (u.pen) A('pen', (1 - u.pen) * 100);
+    for (const k of ['blink', 'leap', 'kite', 'dig', 'lob', 'min']) if (u[k]) A(k, u[k]); if (u.pref) A(u.pref === 'big' ? 'bigs' : u.pref);
+    if (u.fly) A('fly'); else if (u.big) A('big'); return o.filter(x => x !== u.desc);
+  }
+  function infoBox(q) {
+    const u = UNITS[q.u], b = SIM.stats(q, false), l = q.tier ? SIM.stats(q, true) : null, s = l || b, many = u.n > 1, dps = s => u.heal ? s.heal / s.cd : s.dm / s.cd, once = u.boom && !l;
+    const cell = (t, f, sum, unit = '') => { const v = num(f(s)); return `<div><small>${t}</small><b>${v}${unit}</b>${l && many && num(f(b)) !== v ? '<i>부하 ' + num(f(b)) + unit + '</i>' : !l && many && sum ? '<i>모두 ' + num(f(b) * u.n) + '</i>' : ''}</div>`; };
+    return `<div class="facts"><p>${u.desc}</p><div class="cells">${cell('체력', s => s.hp, 1)}${b.sh ? cell('보호막', s => s.sh, 1) : ''}${cell('장갑', s => s.ar)}${u.heal ? cell('한 번 치료', s => s.heal) + cell('초당 치료', dps, 1) : cell('한 발 피해', s => s.dm) + (once ? '' : cell('초당 피해', dps, 1))}${once ? '' : cell('공격 간격', s => s.cd, 0, '초')}${cell(s.rg < 12 ? '근접 거리' : '사거리', s => s.rg)}${cell('이동', s => s.sp)}</div><ul>${skills(q).map(x => '<li>' + x + '</li>').join('')}</ul><p class="mut">${many ? (l ? '큰 숫자는 캐릭터, 작은 숫자는 부하 하나의 값이에요. ' : '한 기의 값이에요. ') : ''}장갑은 한 발마다 그만큼 피해를 깎아요. 디태치먼트와 지형 효과는 뺀 값이에요.</p></div>`;
+  }
+  /* 고르는 화면에서 유닛을 눌렀을 때: 등급마다 값을 미리 보고 그대로 담을 수 있다 */
+  function info(k, tier) {
+    const a = cur(), u = UNITS[k], q = { u: k, tier: tier || undefined, tr: [], look: { m: -1, a: -1, h: tier === 'boss' ? 2 : 5, b: 1, f: 0, s: 1 } }; if (!tier) { delete q.tier; delete q.look; }
+    const n = a.sq.filter(x => x.u === k).length, why = canAdd(k) || (tier && a.sq.filter(x => x.tier === tier).length >= TIERS[tier].max ? TIERS[tier].name + ' 자리가 없어요.' : ''), c = squadCost(q);
+    openSheet(`<div class="hd"><span class="stand" id="big"></span><div class="grow"><h2>${u.name}</h2><p class="mut" style="margin-top:4px">${TEXT.roles[roleOf(k)].name}, ${u.n}기, <b style="color:var(--me)">${c}점</b>${n ? '<br>목록에 ' + n + '개 있어요' : ''}</p></div><button class="x quiet" aria-label="닫기">×</button></div>
+    <div class="seg" style="margin:8px 0 10px">${['', ...TK].map(t => `<button data-t="${t}" class="${(tier || '') === t ? 'on' : ''}">${t ? TIERS[t].name : '기본'}<small>${u.cost + (t ? TIERS[t].cost : 0)}점</small></button>`).join('')}</div>
+    ${infoBox(q)}${why ? '<p class="bad" style="margin-top:10px">' + why + '</p>' : ''}<button class="go" id="put" style="width:100%;margin-top:14px" ${why ? 'disabled' : ''}>${tier ? TIERS[tier].name + '로 넣기' : '넣기'}, ${c}점</button>`);
+    put(sheet.querySelector('#big'), k, lk(a, q), 74); sheet.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { const y = sheet.scrollTop; info(k, b.dataset.t); sheet.scrollTop = y; });
+    sheet.querySelector('#put').onclick = () => { const n = cur().sq.length; add(k, tier); if (cur().sq.length > n && !tier) { closeSheet(); toast(josa(u.name, '을', '를') + ' 넣었어요.'); } else sheet.scrollTop = 0; };
+  }
   function squad(at) { // at: 목록에서 몇 번째인가
     const a = cur(), q = a.sq[at]; if (!q) return closeSheet();
-    const u = UNITS[q.u], keep = sheet.hidden ? 0 : sheet.scrollTop, T = q.tier && TIERS[q.tier], b = SIM.stats(q, false), l = q.tier ? SIM.stats(q, true) : null;
+    const u = UNITS[q.u], keep = sheet.hidden ? 0 : sheet.scrollTop, T = q.tier && TIERS[q.tier];
     const ch = fn => { edit(a => fn(a.sq[at], a)); squad(at); };
-    const n = v => v >= 10 ? Math.round(v) : Math.round(v * 10) / 10, dps = s => u.heal ? n(s.heal / s.cd) : n(s.dm / s.cd);
-    const F_ = u.fly ? '비행 유닛이라 근접 공격을 35%만 받아요. ' : ''; const rows = [['체력', b.hp, l && l.hp], ...(b.sh ? [['보호막', b.sh, l && l.sh]] : []), ['장갑', b.ar, l && l.ar], ...(u.heal ? [] : [['한 발 피해', b.dm, l && l.dm]]), [u.heal ? '초당 치료' : '초당 피해', dps(b), l && dps(l)], ['사거리', b.rg, l && l.rg], ['이동', b.sp, l && l.sp]];
     const cnt = t => a.sq.filter(x => x.tier === t && x !== q).length;
     const tierBtn = t => { const lim = t && cnt(t) >= TIERS[t].max; return `<button data-t="${t || ''}" class="${(q.tier || '') === (t || '') ? 'on' : ''}" ${lim ? 'disabled' : ''}>${t ? TIERS[t].name : '기본'}<small>${t ? lim ? '자리 없음' : '+' + TIERS[t].cost + '점' : '공용'}</small></button>`; };
     const sw = (key, v) => `<div class="sw">${LOOK.colors.map((c, i) => `<button data-${key}="${i}" class="${v === i ? 'on' : ''}" style="background:${c}" aria-label="색 ${i + 1}"></button>`).join('')}</div>`;
     const lo = q.look || {}, chips = (key, arr, v) => `<div class="chips">${arr.map((x, i) => `<button data-${key}="${i}" class="${v === i ? 'on' : ''}">${x}</button>`).join('')}</div>`;
     openSheet(`<div class="hd"><span class="stand" id="big"></span><div class="grow">${q.tier ? `<input class="txt" id="cn" maxlength="14" placeholder="이름 짓기" aria-label="캐릭터 이름" value="${esc(q.nm || '')}">` : `<h2>${u.name}</h2>`}<p class="mut" style="margin-top:4px">${q.tier ? u.name + ' ' + T.name + ', ' : ''}${squadCost(q)}점${u.n > 1 && q.tier ? ', 부하 ' + (u.n - 1) + '기' : u.n > 1 ? ', ' + u.n + '기' : ''}<br>아미 <span class="${armyCost(a) > LIMIT ? 'bad' : ''}">${armyCost(a)}/${LIMIT}</span>, 개량 <span class="${upCost(a) > UPCAP.v ? 'bad' : ''}">${upCost(a)}/${UPCAP.v}</span></p></div><button class="x quiet" aria-label="닫기">×</button></div>
-    ${q.tier ? `<div class="seg" style="margin:8px 0 4px"><button id="t1" class="${tab === 'up' ? 'on' : ''}">개량</button><button id="t2" class="${tab === 'look' ? 'on' : ''}">꾸미기</button></div>` : ''}
-    ${q.tier && tab === 'look' ? `<h3>몸 색</h3>${sw('m', lo.m)}<h3>장식 색</h3>${sw('a', lo.a)}<h3>머리</h3>${chips('h', LOOK.head, lo.h | 0)}<h3>등</h3>${chips('b', LOOK.back, lo.b | 0)}<h3>얼굴</h3>${chips('f', LOOK.face, lo.f | 0)}<h3>체격</h3>${chips('s', LOOK.size, lo.s ?? 1)}<p class="mut" style="margin:10px 0">겉모습은 능력치에 영향을 주지 않아요.</p><button id="dice" class="quiet">무작위로 꾸미기</button>` : `
+    ${q.tier ? `<div class="seg" style="margin:8px 0 4px"><button id="t1" class="${tab === 'up' ? 'on' : ''}">정보와 개량</button><button id="t2" class="${tab === 'look' ? 'on' : ''}">꾸미기</button></div>` : ''}
+    ${q.tier && tab === 'look' ? `<h3>몸 색</h3>${sw('m', lo.m)}<h3>장식 색</h3>${sw('a', lo.a)}<h3>머리</h3>${chips('h', LOOK.head, lo.h | 0)}<h3>등</h3>${chips('b', LOOK.back, lo.b | 0)}<h3>얼굴</h3>${chips('f', LOOK.face, lo.f | 0)}<h3>체격</h3>${chips('s', LOOK.size, lo.s ?? 1)}<p class="mut" style="margin:10px 0">겉모습은 능력치에 영향을 주지 않아요.</p><button id="dice" class="quiet">무작위로 꾸미기</button>` : `${infoBox(q)}
     <h3>지침</h3><div class="seg">${OK_.map(o => `<button data-o="${o}" class="${q.ord === o ? 'on' : ''}">${ic(o)} ${ORDERS[o].name}</button>`).join('')}</div><p class="mut" style="margin-top:6px">${ORDERS[q.ord].desc}</p>
     <h3>등급</h3><div class="seg">${tierBtn()}${tierBtn('elite')}${tierBtn('boss')}</div><p class="mut" style="margin-top:6px">${q.tier ? '' : u.n > 1 ? '올리면 ' + u.n + '기 중 하나가 나만의 캐릭터가 돼요. ' : '올리면 이 유닛이 나만의 캐릭터가 돼요. '}${q.tier === 'boss' ? '보스가 쓰러지면 8초 동안 아군 전체의 공격이 20% 느려져요.' : ''}</p>
     ${T ? `<h3>특성 ${(q.tr || []).length}/${T.slots}</h3><div class="traits">${RK.map(t => { const on = (q.tr || []).includes(t); return `<button data-r="${t}" class="${on ? 'on' : ''}" ${!on && (q.tr || []).length >= T.slots ? 'disabled' : ''}><em>${traitCost(q.u, q.tier, t, on ? q.tr.indexOf(t) : (q.tr || []).length)}</em>${TRAITS[t].name}<small>${TRAITS[t].desc}</small></button>`; }).join('')}</div><p class="mut" style="margin-top:6px">겹칠수록 세져서 둘째는 25%, 셋째는 50% 비싸요.</p>` : ''}
-    ${q.tier === 'boss' ? `<h3>오라 하나</h3><div class="traits">${AK.map(t => `<button data-u="${t}" class="${q.aura === t ? 'on' : ''}"><em>${AURAS[t].cost}</em>${AURAS[t].name}<small>${AURAS[t].desc}</small></button>`).join('')}</div>` : ''}
-    <h3>능력치</h3><p class="mut">${u.desc} ${F_}${u.boom && q.tier ? '키운 드론은 터지지 않고 폭탄을 떨어뜨려요.' : ''}</p><table><thead><tr><th></th><th>${l && u.n > 1 ? '부하' : '기본'}</th>${l ? `<th>${T.name}</th>` : ''}</tr></thead>${rows.map(r => `<tr><td>${r[0]}</td><td>${n(r[1])}</td>${l ? `<td><b>${n(r[2])}</b></td>` : ''}</tr>`).join('')}</table>`}
+    ${q.tier === 'boss' ? `<h3>오라 하나</h3><div class="traits">${AK.map(t => `<button data-u="${t}" class="${q.aura === t ? 'on' : ''}"><em>${AURAS[t].cost}</em>${AURAS[t].name}<small>${AURAS[t].desc}</small></button>`).join('')}</div>` : ''}`}
     <div class="row" style="margin-top:18px"><button class="quiet grow" id="cp">복제</button><button class="quiet grow bad" id="rm">빼기</button></div>`);
     sheet.scrollTop = keep; put(sheet.querySelector('#big'), q.u, lk(a, q), 74);
     const on = (s, f) => sheet.querySelectorAll(s).forEach(b => b.onclick = () => f(b.dataset)); const id = (i, f) => { const b = sheet.querySelector('#' + i); if (b) b.onclick = f; };
