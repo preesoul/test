@@ -309,7 +309,7 @@ const SIM = (() => {
                 if (e.u.kite && d < e.u.kite && !e.wp) { hx = e.x - o.x; hy = e.y - o.y; go = true; }
               } else if (!e.wp) {
                 const hold = (e.q.ord === 'hold' && t < 40 || !e.u.sp) && !(w0.rg < 12 && d < 20 && e.u.sp);
-                if (!e.ct && d < D.MARCH.see) { e.ct = 1; if (S.met[e.side] > t) S.met[e.side] = t; for (const m of A) if (m.side === e.side && m.si === e.si) m.ct = 1; }
+                if (!e.ct && (d < D.MARCH.see || Math.abs(o.y - e.y) < Math.abs(o.x - e.x) * D.MARCH.side)) { e.ct = 1; if (S.met[e.side] > t) S.met[e.side] = t; for (const m of A) if (m.side === e.side && m.si === e.si) m.ct = 1; }
                 if (!hold) { hx = o.x - e.x; hy = o.y - e.y; go = true; if (!e.ct) { hx = 0; hy = e.side ? 1 : -1; sp = Math.min(sp, D.MARCH.sp * (dn[e.side] === 'walk' ? 1 + dv[e.side].sp : 1)); } }
                 e.bl -= DT; const reach = w0.rg < 12 ? 1 : w0.rg * .8;
                 if ((!hold || !e.u.sp) && e.u.blink && e.bl <= 0 && d < e.u.blink + reach && d > reach + 2) { e.bl = 9; ev('blink', { id: e.id, x: e.x, y: e.y }); const D_ = dist(e, o), k = Math.min(e.u.blink, d - reach) / D_; e.x += (o.x - e.x) * k; e.y += (o.y - e.y) * k; e.px = e.x; e.py = e.y; go = false; ev('blink', { id: e.id, x: e.x, y: e.y }); impact(e, 5, 0, 0); if (e.dead) continue; }
