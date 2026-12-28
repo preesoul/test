@@ -33,13 +33,13 @@ const DEPLOY = (() => {
     const { esc } = ui, [me, foe] = M.arms, stage = root.querySelector('.stage'), tray = root.querySelector('.tray'), bar = root.querySelector('.dbar'), msg = root.querySelector('.dmsg'), info = root.querySelector('.dinfo');
     const cv = document.createElement('canvas'), g = cv.getContext('2d'); stage.prepend(cv); let k = 1, dpr = 1, land = null, raf = 0, dead = false, turn = M.first, sel = -1, pend = null, last = null, busy = false, auto = false, peek = null, drops = [], tick = 0, cancel = null, back = null; // back: 상대가 다 놓아서 더 답할 것이 없을 때도 방금 것은 무를 수 있다
     const left = a => a.sq.filter(q => q.x == null).length;
-    function size() { const r = stage.getBoundingClientRect(); dpr = Math.min(2, devicePixelRatio || 1); k = Math.min(r.width / W, r.height / H); cv.width = Math.round(W * k * dpr); cv.height = Math.round(H * k * dpr); cv.style.width = W * k + 'px'; cv.style.height = H * k + 'px'; land = BATTLE.ground(M.field, k * dpr); need(); }
+    function size() { const r = stage.getBoundingClientRect(); dpr = Math.min(2, devicePixelRatio || 1); const w0 = k * dpr; k = Math.min(r.width / W, r.height / H); if (land && k * dpr === w0) return; cv.width = Math.round(W * k * dpr); cv.height = Math.round(H * k * dpr); cv.style.width = W * k + 'px'; cv.style.height = H * k + 'px'; land = BATTLE.ground(M.field, k * dpr); if (raf) cancelAnimationFrame(raf); draw(); } // 크기를 바꾸면 그림이 지워지니 그 자리에서 다시 그린다
     const need = () => { if (!raf && !dead) raf = requestAnimationFrame(draw); };
-    const spr = (s, q) => { const px = 38 * k / 3.9 * 1.12; return ART.sprite(q.u, BATTLE.lookOf(M.arms[s], q), Math.max(8, Math.round(px * dpr / 2) * 2), s === 0 ? '#ffd95e' : '#ff5a43'); };
+    const spr = (s, q, i) => { const px = 38 * k / 3.9 * 1.12; return ART.sprite(q.u, BATTLE.lookOf(M.arms[s], q, q.ids && q.ids[i]), Math.max(8, Math.round(px * dpr / 2) * 2), s === 0 ? '#ffd95e' : '#ff5a43'); };
     function squad(s, q, al, dy) { // 부대 하나: 상대 것은 반 바퀴 돌린 자리에
       const f = SIM.form(q.u), u = BUILD.def(q.u), L = f.at.map(([a, b], i) => s ? [W - q.x - a, H - q.y - b, i] : [q.x + a, q.y + b, i]).sort((a, b) => a[1] - b[1]); g.globalAlpha = al;
       for (const [x, y, i] of L) { const r = Math.max(1.9, u.sz * .95) * k * dpr; g.fillStyle = s ? '#e8503c' : '#ffd054'; g.beginPath(); g.ellipse(x * k * dpr, y * k * dpr, r, r * .52, 0, 0, 7); g.fill(); g.fillStyle = '#4b3a3a'; g.beginPath(); g.ellipse(x * k * dpr, y * k * dpr, r * .72, r * .36, 0, 0, 7); g.fill(); }
-      for (const [x, y, i] of L) { const c = spr(s, q); g.setTransform(s ? -1 : 1, 0, 0, 1, x * k * dpr, (y - dy) * k * dpr - (u.fly ? 3.4 * k * dpr : 0)); g.drawImage(c.cut, -c.cx, -c.cy); g.setTransform(1, 0, 0, 1, 0, 0); }
+      for (const [x, y, i] of L) { const c = spr(s, q, i); g.setTransform(s ? -1 : 1, 0, 0, 1, x * k * dpr, (y - dy) * k * dpr - (u.fly ? 3.4 * k * dpr : 0)); g.drawImage(c.cut, -c.cx, -c.cy); g.setTransform(1, 0, 0, 1, 0, 0); }
       g.globalAlpha = 1;
     }
     const box = (s, q, col, w) => { const f = SIM.form(q.u), x = s ? W - q.x : q.x, y = s ? H - q.y : q.y; g.strokeStyle = col; g.lineWidth = w * dpr; g.beginPath(); g.roundRect ? g.roundRect((x - f.hw) * k * dpr, (y - f.hh) * k * dpr, f.hw * 2 * k * dpr, f.hh * 2 * k * dpr, 5 * dpr) : g.rect((x - f.hw) * k * dpr, (y - f.hh) * k * dpr, f.hw * 2 * k * dpr, f.hh * 2 * k * dpr); g.stroke(); };
@@ -61,7 +61,7 @@ const DEPLOY = (() => {
       const b = i => bar.querySelector('#' + i); if (b('bk')) b('bk').onclick = () => back && back(); if (b('go')) b('go').onclick = finish; if (b('ok')) b('ok').onclick = commit; if (b('un')) b('un').onclick = () => cancel && cancel(); if (b('au')) b('au').onclick = rest;
     }
     function cards() {
-      const y = tray.scrollLeft; tray.innerHTML = ''; me.sq.forEach((q, i) => { if (q.x != null) return; const b = document.createElement('button'), u = BUILD.def(q.u); b.className = (i === sel ? 'on ' : '') + (u.boss ? 'boss' : ''); b.append(ui.mini(q.u, BATTLE.lookOf(me, q), 58, 46)); const s = document.createElement('span'); s.textContent = ui.name(q); b.append(s); b.setAttribute('aria-pressed', i === sel); b.onclick = () => { pick(i); }; tray.append(b); }); tray.scrollLeft = y;
+      const y = tray.scrollLeft; tray.innerHTML = ''; me.sq.forEach((q, i) => { if (q.x != null) return; const b = document.createElement('button'), u = BUILD.def(q.u); b.className = (i === sel ? 'on ' : '') + (u.boss ? 'boss' : ''); b.append(ui.mini(q.u, BATTLE.lookOf(me, q, q.ids && q.ids[0]), 58, 46)); const s = document.createElement('span'); s.textContent = ui.name(q); b.append(s); b.setAttribute('aria-pressed', i === sel); b.onclick = () => { pick(i); }; tray.append(b); }); tray.scrollLeft = y;
       const c = tray.querySelector('.on'); if (c && (c.offsetLeft < tray.scrollLeft || c.offsetLeft + c.offsetWidth > tray.scrollLeft + tray.clientWidth)) tray.scrollLeft = c.offsetLeft - 60;
     }
     function detail(q, s) {

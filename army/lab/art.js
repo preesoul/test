@@ -83,6 +83,42 @@ const ART = (() => {
      몸통 그림이나 관절 자리를 바꾸면 ui-test/A3.mjs 로 다시 잰다 */
   const SOCK = { soldier: { 2: [4, 6.5], 3: [-4, 6.5], 4: [-5, -4] }, trooper: { 2: [6, 10.5], 3: [-6, 10.5], 4: [1, -28], 5: [-9, -7] }, flipper: { 0: [5.5, -12], 1: [-6, -12], 2: [5, 9], 3: [-6.5, 6.5], 4: [7.5, 15], 5: [-9, 0] }, hull: { 0: [20, 7.5], 1: [7, 7.5], 2: [-7, 7.5], 3: [-20, 7.5], 5: [8, -11], 6: [-14, -11], 7: [20, -11] }, titan: { 0: [16, -13], 4: [12, 23.5], 5: [-12, 23.5], 6: [2, -52], 7: [-23.5, -25.5], 8: [-15, 2] }, larva: { 0: [9.5, 3.5], 1: [3, 1], 2: [-8, 1] }, mantis: { 0: [6, -13.5], 2: [-1, -1.5], 3: [-11, 4] }, spider: { 1: [8.5, 3], 2: [-6, 5], 4: [17, -3.5] }, beetle: { 0: [14, 9.5], 1: [4, 10.5], 2: [-7, 10.5], 3: [-18, 8.5], 4: [22.5, 6], 5: [20, 7.5], 7: [2, -18.5], 8: [-15.5, -16] }, queen: { 0: [13, 14], 1: [4, 15.5], 2: [-14.5, 15], 3: [-26, 16.5], 4: [20, -7.5], 5: [17, -11.5], 7: [11, -43.5], 8: [-17, -11] }, bud: { 0: [4.5, -7.5], 1: [-5, -7.5], 2: [0, 7.5], 3: [0, -11] }, stalk: { 0: [2, -4], 4: [-4, -12] }, gourd: { 0: [0, -15], 3: [7, 11], 4: [-7.5, 11] }, trunk: { 0: [10.5, -6.5], 1: [-10, -8], 2: [10.5, -30], 3: [-10, -29], 4: [8, 15.5], 5: [-8, 15.5], 7: [-11, 3] }, elder: { 0: [19.5, -8], 6: [15, 25.5], 7: [0, 25.5], 8: [-15, 25.5], 10: [-21, 6], 11: [-19, -20] } };
 
+  /* ── 개체 꾸미기 ── 겉모습만. 이름은 text.js 의 deco 에 있다. 무늬(p)는 몸 색 자리에만 칠하고, 머리(h)와 등(b) 장식은 몸통마다 정한 자리에 붙인다 */
+  const DECO = { p: ['stripe', 'dots', 'camo', 'tiger', 'half', 'sash'], h: ['horn', 'crown', 'crest', 'cone', 'band', 'flower'], b: ['cape', 'tails', 'lantern', 'bundle', 'fan', 'banner'] };
+  /* 몸통 그림마다: 머리 꼭대기 [x, y, 크기, 기울기], 등 [x, y, 크기]. 등 자리는 몸 안쪽에 있어야 떠 보이지 않는다 */
+  const SPOT = { man: [[.5, -25, .95, 0], [-5, -7, 1]], suit: [[1, -29.5, .95, 0], [-9, -10, 1]], flip: [[3, 22.5, .8, 180], [-9, 3, .9]], hull: [[18, -13, .85, 0], [-22, -11, .9]], titan: [[2.5, -53.5, .85, 0], [-17, -27, 1]], larva: [[13, -9.5, .85, 8], [-16, -5, 1]], mantis: [[11.5, -30, .8, 6], [-17, -3, .9]], spider: [[12.5, -7.5, .85, 8], [-15, -8, .95]], beetle: [[25, -8, .8, 10], [-24, -11, 1.05]], queen: [[17, -45, .8, 0], [-41, -9, 1.05]], bud: [[0, -13, .8, 0], [-6, -5, .9]], stalk: [[1, -37, .9, 0], [-3, -13, .95]], gourd: [[0, -16, .95, 0], [-12, -9, 1]], trunk: [[1, -45, 1.1, 0], [-12, -20, 1.2]], elder: [[0, -71, 1.1, 0], [-21, -30, 1.25]] };
+  const HATS = {
+    horn() { for (const f of [-1, 1]) { P(BONE, [[f * 2.5, 2], [f * 8, 1], [f * 15, -4, f * 13, -14], [f * 10, -6, f * 2.5, -3]]); L(dk(BONE, .25), 1, [[f * 7, .4], [f * 6, -3]]); } RR(A, -8, -1.5, 16, 4, 2); },
+    crown() { P('#ffd054', [[-9, 2.5], [-10, -10], [-5, -4.5], [0, -13], [5, -4.5], [10, -10], [9, 2.5]]); RR(dk('#ffd054', .2), -9, -.5, 18, 3, 1); for (const x of [-10, 0, 10]) E(A, x, x ? -10.5 : -13.5, 1.9); E(A, 0, -3.6, 2); },
+    crest() { for (let i = 0; i < 5; i++) { const a = -2.5 + i * .42, l = 17 - Math.abs(i - 1.6) * 1.6; P(i % 2 ? lt(A, .3) : A, [[-3 + i * 1.5, 3], [Math.cos(a - .22) * l * .8, Math.sin(a - .22) * l * .8, Math.cos(a) * l, Math.sin(a) * l], [Math.cos(a + .3) * l * .7, Math.sin(a + .3) * l * .7, -1 + i * 1.5, 3]]); } RR(dk(A, .3), -7, -.5, 14, 4, 2); },
+    cone() { E(dk(A, .28), 0, 1, 12.5, 3.6); P(A, [[-8, 1], [-4, -13, -7, -20], [3, -17, 8, 1]]); P(dk(A, .35), [[-7.6, -.6], [-6.6, -4.4], [6.6, -4.4], [7.8, -.6]]); E(lt(A, .55), -7, -20, 2.4); },
+    band() { L(A, 3, [[-7, 2.5], [-15, 1, -20, 6]]); L(dk(A, .2), 3, [[-7, 3], [-13, 6, -17, 13]]); RR(A, -9.5, 0, 19, 5, 2); RR(lt(A, .55), -1, .6, 6, 3.8, 1); },
+    flower() { P('#4f9a4e', [[-2, 2], [-9, -1, -12, 4], [-7, 6, -2, 3]]); P('#4f9a4e', [[2, 2], [9, -1, 12, 4], [7, 6, 2, 3]]); for (let i = 0; i < 6; i++) { const a = i * 1.047; E(i % 2 ? A : lt(A, .25), Math.cos(a) * 5.6, -4 + Math.sin(a) * 5.6, 4.4); } E('#ffe27a', 0, -4, 3.6); },
+  };
+  const BACKS = {
+    cape(l) { P(dk(A, .3), [[4, -3], [-8, 2, -13, l], [-2, l + 2, 7, l - 1], [8, 4, 4, -3]]); P(A, [[3, -4], [-11, -1, -19, l - 2], [-12, l + 3, -5, l - 1], [-2, 6, 3, -4]]); L(lt(A, .35), 1.3, [[-1, -1], [-9, 4, -13, l - 3]]); },
+    tails() { L(dk(A, .22), 4, [[1, 0], [-10, -3, -15, 6], [-20, 14, -27, 9]]); L(A, 4, [[1, -1], [-10, -12, -18, -5], [-24, 0, -31, -7]]); E(lt(A, .3), 0, 0, 4); },
+    lantern() { L(WOOD, 2.6, [[3, 5], [-9, -26]]); L(WOOD, 2.2, [[-9, -26], [-17, -25]]); L(DARK, 1.2, [[-17, -25], [-17, -20]]); RR(DARK, -21, -21, 8, 2.6, 1); E('#ffe27a', -17, -14.5, 4.6, 5); E('#fff6cf', -17, -14, 2.2, 2.8); L(A, 1.6, [[-21, -18], [-21, -11]]); L(A, 1.6, [[-13, -18], [-13, -11]]); RR(DARK, -21, -10.6, 8, 2.6, 1); },
+    bundle() { E(dk(A, .18), -9, 1, 10.5, 9.5); E(A, -10, -1, 9, 7.6); E(lt(A, .35), -13, -4, 3, 1.8, -.5); P(dk(A, .1), [[-12, -8], [-17, -15], [-9, -13], [-4, -16], [-6, -8]]); L('#efe2c0', 1.8, [[-15, -7], [-9, -9.5, -4, -7]]); },
+    fan() { for (let i = 0; i < 6; i++) { const a = 3.05 + i * .3, l = 25; L(dk(A, .3), 1.6, [[0, 0], [Math.cos(a) * l, Math.sin(a) * l]]); E(i % 2 ? A : dk(A, .14), Math.cos(a) * l * .72, Math.sin(a) * l * .72, 8.4, 3.9, a); E(lt(A, .6), Math.cos(a) * l * .86, Math.sin(a) * l * .86, 2.3); } },
+    banner() { L(WOOD, 2.6, [[3, 6], [-6, -32]]); P(A, [[-5.6, -31], [-20, -33], [-18.6, -15], [-13, -19], [-9, -13.4], [-1.6, -14]]); E(lt(A, .6), -11.4, -24.4, 3.4); E('#ffd054', -6.4, -33, 2.4); },
+  };
+  let HAT = '', BACK = '';
+  /* 무늬: 몸 가운데를 (0,0)으로 본 자리에서 얼마나 칠할지. 0보다 크면 칠한다 */
+  const md = (v, n) => ((v % n) + n) % n, PAT = {
+    stripe: (x, y) => 1.7 - Math.abs(md(x * .5 + y, 7.4) - 3.7), dots(x, y) { const r = Math.floor(y / 5.4), d = md(x + (r & 1) * 3.2, 6.4) - 3.2; return 1.75 - Math.hypot(d, md(y, 5.4) - 2.7); },
+    camo: (x, y) => (Math.sin(x * .36 + Math.sin(y * .31) * 1.7) + Math.sin(y * .46 + Math.sin(x * .27 + 1) * 1.9) - .25) * 2, tiger: (x, y) => 1.9 - Math.abs(md(x + Math.sin(y * .55) * 1.7, 7.6) - 3.8) - Math.max(0, md(y + Math.floor(x / 7.6) * 5, 17) - 9) * .5,
+    half: (x, y) => -(x + 1 + Math.sin(y * .7) * 1.4), sash: (x, y) => 2.9 - Math.abs(y + x * .75 + 1) * .8,
+  };
+  /* 무늬를 입힌다. 몸 색을 빨강과 파랑으로 바꿔 두 번 그려 보면, 화소마다 몸 색이 얼마나 섞였는지 정확히 나온다. 그 몫만큼만 무늬 색으로 바꾸니 명암과 눈, 무기는 그대로 남는다 */
+  function dye(u, o, pat, col, m, W, H, s, ox, oy, main, sc) {
+    const f = PAT[pat]; if (!f) return; const kk = o.k * o.kind, R = []; for (const c of ['#ff0000', '#0000ff']) { const [, z] = sc; z.globalCompositeOperation = 'source-over'; z.setTransform(1, 0, 0, 1, 0, 0); z.clearRect(0, 0, W, H); g = z; M = c; g.setTransform(s, 0, 0, s, ox, oy); paint(u); R.push(z.getImageData(0, 0, W, H).data); }
+    let body = null; if (o.art === 'gourd' || o.art === 'trunk' || o.art === 'elder') { const [, z] = sc; z.setTransform(1, 0, 0, 1, 0, 0); z.clearRect(0, 0, W, H); z.setTransform(s, 0, 0, s, ox, oy); ONLY = new Set([0]); paint(u); ONLY = null; body = z.getImageData(0, 0, W, H).data; } // 나무와 박은 몸이 몸 색이 아니라서 몸통 자리 전체에 옅게 칠한다
+    g = main; M = m; const I = main.getImageData(0, 0, W, H), d = I.data, [a, b] = R, n = parseInt(m.slice(1), 16), q = parseInt(col.slice(1), 16), C = [(q >> 16) - (n >> 16), (q >> 8 & 255) - (n >> 8 & 255), (q & 255) - (n & 255)], Q = [q >> 16, q >> 8 & 255, q & 255], soft = s * kk;
+    for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i += 4) { if (!d[i + 3]) continue; const w = (a[i] - b[i]) / 255, e = body && body[i + 3] > 200 ? d[i] + d[i + 1] + d[i + 2] : 0, wd = e > 190 && e < 560 && w < .7 && Math.abs(d[i] - body[i]) < 90 ? 1 : 0; if (w < .03 && !wd) continue; const v = Math.min(1, .5 + f((x - ox) / s / kk, (y - oy) / s / kk + o.gy / o.k) * soft); if (v <= 0) continue; if (wd) { for (let c = 0; c < 3; c++) d[i + c] += (Q[c] * (.45 + e / 765 * .9) - d[i + c]) * v * .62; } else for (let c = 0; c < 3; c++) d[i + c] += C[c] * w * v; }
+    main.putImageData(I, 0, 0); g = main;
+  }
+
   /* 설계 하나를 그린다. dry 면 그리지 않고 테두리만 잰다. 돌려주는 값: 땅에서 잰 테두리와 관절 자리 */
   const GEO = new Map();
   function geo(key) {
@@ -113,17 +149,20 @@ const ART = (() => {
       put(X, Y, f, k, () => (G[a] || G.gun)(c));
     };
     const all = V.map((v, i) => [v, i]).slice(1), isB = v => PARTS[v.p].need[0] === 'B' || PARTS[v.p].art === 'wing' || v.L || v.at.some && v.at[0].L; const cor = v => PARTS[v.p].art.startsWith('core');
-    const behind = all.filter(([v]) => !cor(v) && (isB(v) && !(v.z === 'mid' && !v.L) || v.z === 're')), rest = all.filter(x => !behind.includes(x)); const sock = far => V[0].J.forEach((q, n) => { const s = (SOCK[d.body] || {})[n]; if (!s || q.by < 0 || ONLY && !ONLY.has(q.by) || behind.some(x => x[1] === q.by) !== far) return; const wood = u.f === 'pla' && (q.t === 'H' || q.t === 'B'); L(dk(wood ? WOOD : M, .18), (q.t === 'S' ? 5 : q.t === 'H' ? 6.4 : 7.5) * k, [s, [q.x, q.y]]); });
-    sock(true); behind.forEach(([v, i]) => one(v, i)); if (!ONLY || ONLY.has(0)) BODY[o.art](); sock(false); rest.filter(([v]) => PARTS[v.p].k === 'leg').forEach(([v, i]) => one(v, i)); rest.filter(([v]) => cor(v)).forEach(([v, i]) => one(v, i)); rest.filter(([v]) => PARTS[v.p].k !== 'leg' && !cor(v)).forEach(([v, i]) => one(v, i)); g.restore();
+    const behind = all.filter(([v]) => !cor(v) && (isB(v) && !(v.z === 'mid' && !v.L) || v.z === 're')), rest = all.filter(x => !behind.includes(x)); const spot = SPOT[o.art]; if (BACK && !ONLY) { const [x, y, z] = spot[1]; put(x, y, 1, k * z, () => BACKS[BACK](Math.min(27, (gy - y) / k / z - 2))); }
+    const sock = far => V[0].J.forEach((q, n) => { const s = (SOCK[d.body] || {})[n]; if (!s || q.by < 0 || ONLY && !ONLY.has(q.by) || behind.some(x => x[1] === q.by) !== far) return; const wood = u.f === 'pla' && (q.t === 'H' || q.t === 'B'); L(dk(wood ? WOOD : M, .18), (q.t === 'S' ? 5 : q.t === 'H' ? 6.4 : 7.5) * k, [s, [q.x, q.y]]); });
+    sock(true); behind.forEach(([v, i]) => one(v, i)); if (!ONLY || ONLY.has(0)) BODY[o.art](); sock(false); rest.filter(([v]) => PARTS[v.p].k === 'leg').forEach(([v, i]) => one(v, i)); rest.filter(([v]) => cor(v)).forEach(([v, i]) => one(v, i)); rest.filter(([v]) => PARTS[v.p].k !== 'leg' && !cor(v)).forEach(([v, i]) => one(v, i));
+    if (HAT && !ONLY) { const [x, y, z, r] = spot[0]; g.save(); g.translate(x, y); g.rotate(r * Math.PI / 180); g.scale(k * z, k * z); HATS[HAT](); g.restore(); } g.restore();
   }
   const cache = new Map(), pads = [];
   const pad = (i, W, H) => { let p = pads[i]; if (!p) { const c = document.createElement('canvas'); c.width = c.height = 8; p = pads[i] = [c, c.getContext('2d', { willReadFrequently: true })]; } if (p[0].width < W || p[0].height < H) { p[0].width = Math.max(W, p[0].width); p[0].height = Math.max(H, p[0].height); } const g = p[1]; g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.clearRect(0, 0, p[0].width, p[0].height); return p; };
   /* 결과: 외곽선까지 입힌 그림. 원점(발밑 가운데)은 cut 의 (cx, cy). px 는 중형 몸 하나의 키쯤 되는 화소 수 */
+  const own = (o, k) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k) ? k : '';
   function sprite(u, look, px, outline) {
-    const fac = FACTIONS[BUILD.def(u).f], l = look || {}, m = l.main || fac.main, a = l.accent || fac.accent, nk = u.replace(/^(@.)./, '$1.'), key = [nk, m, a, px, outline].join();
+    const fac = FACTIONS[BUILD.def(u).f], l = look || {}, m = l.main || fac.main, a = l.accent || fac.accent, nk = u.replace(/^(@.)./, '$1.'), hat = own(HATS, l.h), bak = own(BACKS, l.b), pat = own(PAT, l.p), pc = pat && (l.c || a), key = [nk, m, a, px, outline, hat, bak, pat, pc].join();
     let c = cache.get(key); if (c) { cache.delete(key); cache.set(key, c); return c; } if (cache.size > 420) { let i = 0; for (const q of cache.keys()) { cache.delete(q); if (++i > 140) break; } }
-    const o = geo(u), s = px / 60, [x0_, y0_, x1_, y1_] = o.box, W = Math.ceil((x1_ - x0_ + 14) * s) + 6, H = Math.ceil((y1_ - y0_ + 34) * s) + 6, ox = (7 - x0_) * s + 3, oy = (7 - y0_) * s + 3;
-    const [t, tc] = pad(0, W, H), [e, z] = pad(1, W, H), [q_, q] = pad(2, W, H); g = tc; M = m; A = a; F = 0; g.setTransform(s, 0, 0, s, ox, oy); paint(u);
+    const o = geo(u), s = px / 60, ex = !o.tok && (hat || bak) ? 30 * o.k * o.kind : 0, x0_ = o.box[0] - ex, y0_ = o.box[1] - ex, x1_ = o.box[2] + ex, y1_ = o.box[3], W = Math.ceil((x1_ - x0_ + 14) * s) + 6, H = Math.ceil((y1_ - y0_ + 34) * s) + 6, ox = (7 - x0_) * s + 3, oy = (7 - y0_) * s + 3;
+    const [t, tc] = pad(0, W, H), [e, z] = pad(1, W, H), [q_, q] = pad(2, W, H); g = tc; M = m; A = a; F = 0; g.setTransform(s, 0, 0, s, ox, oy); HAT = hat; BACK = bak; paint(u); if (pat && !o.tok) { dye(u, o, pat, pc, m, W, H, s, ox, oy, tc, [e, z]); z.setTransform(1, 0, 0, 1, 0, 0); } HAT = BACK = '';
     g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-atop'; const gr = g.createLinearGradient(W * .3, H * .2, W * .72, H); gr.addColorStop(0, 'rgba(255,244,214,.22)'); gr.addColorStop(.45, 'rgba(255,244,214,0)'); gr.addColorStop(1, 'rgba(30,12,40,.34)'); g.fillStyle = gr; g.fillRect(0, 0, W, H); g.globalCompositeOperation = 'source-over';
     // 테두리: 실루엣을 한 번만 칠하고 여러 방향으로 밀어 찍는다
     const w = Math.max(1, 1.7 * s), ring = (r, col, n) => { z.globalCompositeOperation = 'source-over'; z.clearRect(0, 0, W, H); z.drawImage(t, 0, 0, W, H, 0, 0, W, H); z.globalCompositeOperation = 'source-in'; z.fillStyle = col; z.fillRect(0, 0, W, H); for (let i = 0; i < n; i++) q.drawImage(e, 0, 0, W, H, Math.cos(i * 6.2832 / n) * r, Math.sin(i * 6.2832 / n) * r, W, H); };
@@ -143,5 +182,5 @@ const ART = (() => {
   }
   /* 시험용: 외곽선 없이 고른 부품만 그린 점 그림 */
   function probe(u, only, s) { const o = geo(u), [x0, y0, x1, y1] = o.box, W = Math.ceil((x1 - x0 + 40) * s), H = Math.ceil((y1 - y0 + 40) * s), c = document.createElement('canvas'); c.width = W; c.height = H; const q = c.getContext('2d', { willReadFrequently: true }), old = g; g = q; M = '#a03050'; A = '#40a0a0'; F = 0; ONLY = only && new Set(only); g.setTransform(s, 0, 0, s, (20 - x0) * s, (20 - y0) * s); paint(u); ONLY = null; g = old; const d = q.getImageData(0, 0, W, H).data, a = new Uint8Array(W * H); for (let i = 0; i < a.length; i++) a[i] = d[i * 4 + 3] > 110 ? 1 : 0; return { a, W, H, c }; }
-  return { sprite, part, geo, mix, dk, lt, probe };
+  return { sprite, part, geo, mix, dk, lt, probe, DECO };
 })();

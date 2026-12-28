@@ -51,6 +51,12 @@ const TEXT = {
     flank: { name: '우회', desc: '가장자리로 돌아 적 뒷줄로 가요.' },
   },
   look: {},
+  // 개체 꾸미기: 무늬, 머리 장식, 등 장식의 이름
+  deco: {
+    p: { stripe: '줄무늬', dots: '점무늬', camo: '얼룩', tiger: '범무늬', half: '반쪽 칠', sash: '어깨띠' },
+    h: { horn: '뿔', crown: '왕관', crest: '깃 볏', cone: '고깔', band: '머리띠', flower: '꽃' },
+    b: { cape: '망토', tails: '긴 띠', lantern: '등불', bundle: '봇짐', fan: '부채깃', banner: '깃발' },
+  },
   dice: { miss: '빗나감', bounce: '튕김' },
   sizes: { s: '소형', m: '중형', l: '대형', g: '초대형' },
   // 관절: 이름, 한 글자

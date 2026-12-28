@@ -51,7 +51,8 @@ const RUN = (() => {
   const keyOf = (r, m, bare) => { const e = (bare || r.wl !== m.id ? '' : 'w') + m.en; return (e ? '^' + e : '') + sp(r, m.sp).u; }, cost = (r, m) => B.def(keyOf(r, m)).cost, each = s => B.def(s.u).cost, enhCost = (r, m, c) => B.enhPrice(c, B.parse(sp(r, m.sp).u));
   const total = r => sum(r.men, m => cost(r, m)), left = r => limitOf(r) - total(r);
   /* 아미를 부대로 묶는다: 워로드는 혼자, 나머지는 종끼리 group 기까지 */
-  function squads(r) { const o = []; const put = (s, l) => { const d = B.parse(s.u); d.n = l.length; const tags = {}; for (const m of l) if (m.s || m.hero || m.nm) tags[m.id] = manName(r, m); o.push({ u: B.keyOf(d), ks: l.map(m => keyOf(r, m)), ids: l.map(m => m.id), nm: l.length === 1 ? manName(r, l[0]) : s.nm, sp: s.id, ord: s.ord || G.ARMY.ordOf(s.u), tags, ...(s.look ? { look: s.look } : {}) }); };
+  function squads(r) { const o = []; const put = (s, l) => { const d = B.parse(s.u); d.n = l.length; const tags = {}, lk = {}, rk = {}, own = {}; for (const m of l) { if (m.s || m.hero || m.nm) tags[m.id] = manName(r, m); if (m.look) lk[m.id] = m.look; if (m.s || m.hero) rk[m.id] = [rank(m), m.hero ? 1 : 0]; if (m.nm) own[m.id] = m.nm; } // lk, rk, own 은 그림에만 쓴다: 꾸민 모습, 계급, 지어 준 이름
+      o.push({ u: B.keyOf(d), ks: l.map(m => keyOf(r, m)), ids: l.map(m => m.id), nm: l.length === 1 ? manName(r, l[0]) : s.nm, sp: s.id, ord: s.ord || G.ARMY.ordOf(s.u), tags, ...(s.look ? { look: s.look } : {}), ...(Object.keys(lk).length ? { lk } : {}), ...(Object.keys(rk).length ? { rk } : {}), ...(Object.keys(own).length ? { own } : {}) }); };
     for (const s of r.sp) { const l = menOf(r, s.id), w = l.filter(m => m.id === r.wl), z = l.filter(m => m.id !== r.wl).sort((a, b) => b.s - a.s || a.id - b.id), mx = Math.min(C.group, B.size(B.parse(s.u)).max); if (w.length) put(s, w); const k = Math.ceil(z.length / mx); for (let i = 0; i < k; i++) put(s, z.filter((_, j) => j % k === i)); } return o; }
   const army = r => ({ f: r.f, d: r.d, name: r.nm, pm: r.pm, pa: r.pa, tech: r.tech, sq: squads(r) });
   const ready = r => !r.men.length ? '아미에 아무도 없어요.' : left(r) < 0 ? -left(r) + '점 넘었어요. 누군가를 내보내거나 종을 고쳐야 해요.' : '';
@@ -81,7 +82,7 @@ const RUN = (() => {
     if (look) s.look = look; else delete s.look; crown(r); return s;
   }
   function release(r, id) { r.men = r.men.filter(m => m.sp !== id); const s = sp(r, id); r.sp = r.sp.filter(x => x !== s); r.gone.push(slim(r, s)); crown(r); }
-  const slim = (r, s) => ({ nm: s.nm, f: r.f, u: s.u, look: s.look, pm: r.pm, pa: r.pa, looks: s.looks, log: s.log, rec: s.rec, from: s.from }), slimMan = (r, m) => ({ nm: manName(r, m), f: r.f, u: sp(r, m.sp).u, look: sp(r, m.sp).look, pm: r.pm, pa: r.pa, s: m.s, hero: m.hero, en: m.en, kn: m.kn, kp: Math.round(m.kp), log: m.log, dead: m.dead || 0 });
+  const slim = (r, s) => ({ nm: s.nm, f: r.f, u: s.u, look: s.look, pm: r.pm, pa: r.pa, looks: s.looks, log: s.log, rec: s.rec, from: s.from }), slimMan = (r, m) => ({ nm: manName(r, m), f: r.f, u: sp(r, m.sp).u, look: m.look ? { ...sp(r, m.sp).look, ...m.look } : sp(r, m.sp).look, pm: r.pm, pa: r.pa, s: m.s, hero: m.hero, en: m.en, kn: m.kn, kp: Math.round(m.kp), log: m.log, dead: m.dead || 0, ...(m.look || m.nm ? { my: 1 } : {}) });
 
   /* ── 상대 ── */
   function lineup(f, u, pts) { const D = B.parse(u), e = B.each(D), mx = Math.min(C.group, B.size(D).max); let m = Math.max(1, Math.min(40, Math.round(pts / e))); const sq = []; while (m > 0 && sq.length < 8) { const n = Math.min(mx, m); m -= n; D.n = n; const k = B.keyOf(D); sq.push({ u: k, ord: G.ARMY.ordOf(k), x: 80 + (sq.length % 5 - 2) * 27, y: 182 + ((sq.length / 5) | 0) * 26 }); } return { f, d: G.detsOf(f)[0], sq }; }
@@ -113,7 +114,7 @@ const RUN = (() => {
     for (const m of r.men) { const e = E[m.id], v = { 상대: x.nm, 수: e ? e.kn : 0 }; m.b++; if (e) { m.kn += e.kn; m.kp += e.kp; } if (e && !e.dead) { const r0 = rank(m), h0 = m.hero; note(r, m, won ? 'home' : 'fled', v); if (e.kn) note(r, m, 'kills', v); if (won) m.s++; if (won && e.slew) { note(r, m, 'slew', v); m.hero = 1; } if (rank(m) !== r0 || m.hero !== h0) { note(r, m, 'rank', { 계급: title(m) }); F.up.push({ id: m.id, rank: rank(m) !== r0, hero: m.hero !== h0 }); } } else { if (e && e.kn) note(r, m, 'kills', v); note(r, m, 'died', v); m.dead = 1; F.dead.push(m.id); } }
     const fell = r.men.filter(m => m.dead); F.fell = fell; F.names = {}; for (const m of r.men) F.names[m.id] = manName(r, m); r.fights.push({ n: r.n, lim: stage(r), foe: x.nm, f: x.f, end: F.end, out: r.men.length, back: live }); r.n++;
     if (F.end === 'wipe') { r.phase = 'over'; r.last = x.nm; return F; }
-    for (const m of fell) if (m.s || m.hero || m.nm) r.fallen.push({ ...slimMan(r, m), n: r.n - 1 }); r.men = r.men.filter(m => !m.dead); crown(r);
+    for (const m of fell) if (m.s || m.hero || m.nm || m.look) r.fallen.push({ ...slimMan(r, m), n: r.n - 1 }); r.men = r.men.filter(m => !m.dead); crown(r);
     if (won) { const p0 = stage(r); r.win++; r.at++; r.grow = Math.min(C.growMax, r.grow + C.grow); r.todo = [event(r, F), stage(r) > p0 ? offer(r, { id: 'size', give: 'body' }, F, null, null) : offer(r, { id: 'calm', give: 'part' }, F, null, null)].filter(Boolean); }
     else { r.grow = Math.min(C.growMax, r.grow + C.retreatGrow); r.todo = []; }
     r.phase = r.todo.length ? 'event' : 'home'; if (won) { r.prev = x.f; r.foe = foe(r); } else harden(r); return F;

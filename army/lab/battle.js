@@ -3,7 +3,8 @@ const BATTLE = (() => {
   const { W, H, DT } = SIM;
   /* 폭발 색: 무기의 효과를 보고 고른다 */
   const HUE = { blast: '#ff9a3d', root: '#9c7448', ram: '#e8d9b0' }, boomC = c => typeof c === 'string' ? HUE[c] || '#ffd27a' : c.hit.burn ? '#d7d65a' : c.hit.zone ? '#8fae4a' : c.hit.shred ? '#c3e04f' : c.hit.slow ? '#f2a7c0' : c.hit.stun ? '#8d78ff' : '#ffb347';
-  function lookOf(a, q) { const l = (q && q.look) || {}; return { main: LOOK.colors[l.m] || LOOK.colors[a.pm] || null, accent: LOOK.colors[l.a] || LOOK.colors[a.pa] || null }; }
+  /* 칠하는 순서: 개체(q.lk 의 id) 다음 종(q.look) 다음 아미. 무늬와 장식은 개체에게만 있다 */
+  function lookOf(a, q, id) { const s = (q && q.look) || {}, i = id != null && q.lk && q.lk[id] || {}, c = v => Number.isInteger(v) && LOOK.colors[v] || null; return { main: c(i.m) || c(s.m) || c(a.pm), accent: c(i.a) || c(s.a) || c(a.pa), p: i.p || s.p, c: c(i.c) || c(s.c), h: i.h || s.h, b: i.b || s.b }; }
   const nameOf = q => q.nm || BUILD.def(q.u).name;
   /* 땅 그림 한 장: 배치 화면과 전투 화면이 같이 쓴다. s: 판 1칸의 화소 수 */
   function ground(field, s) {
@@ -32,7 +33,7 @@ const BATTLE = (() => {
     function follow(dt) {
       if (!cam.auto) return; let n = 0, x = 0, y = 0, xx = 0, yy = 0; for (const e of S.m) if (!e.dead && !e.off) { const w = e.act > 0 || e.hurt < 2 ? 1 : S.t < 4 ? .3 : .02, q = me === 0 ? e : { x: W - e.x, y: H - e.y }; n += w; x += q.x * w; y += q.y * w; xx += q.x * q.x * w; yy += q.y * q.y * w; }
       if (!n) return; x /= n; y /= n; const sx = Math.sqrt(Math.max(0, xx / n - x * x)), sy = Math.sqrt(Math.max(0, yy / n - y * y)); const z = S.over ? kFit : Math.max(kFit, Math.min(kMax, cw / (sx * 3.4 + 34), ch / (sy * 3.4 + 50))), a = 1 - Math.exp(-dt * 1.3); k += (z - k) * a; cam.x += (x - cam.x) * a; cam.y += (y - cam.y) * a; clamp();
-    } const ro = new ResizeObserver(size); ro.observe(stage);
+    } const ro = new ResizeObserver(() => { if (cv.width === Math.trunc(Math.max(50, stage.getBoundingClientRect().width) * dpr) && cv.height === Math.trunc(Math.max(50, stage.getBoundingClientRect().height) * dpr)) return; size(); draw(1); }); ro.observe(stage); // 주소창이 접히거나 펴질 때 화면이 한 번 비지 않게 바로 다시 그린다
     let acc = 0, last = 0, speed = 1, paused = false, sel = null, fx = [], decal = [], zones = [], noted = {}, snaps = [], evi = 0;
     const call = root.querySelector('.call'), info = root.querySelector('.info'), tug = root.querySelectorAll('.tug i'), clock = root.querySelector('.clock'), now = root.querySelectorAll('.now span');
     const note = (m, t) => { const k = m.side + '/' + m.si + t; if (noted[k]) return; noted[k] = 1; say((m.side === me ? '내 ' : '상대 ') + nameOf(m.q) + ' ' + t, m.side === me); };
@@ -64,9 +65,11 @@ const BATTLE = (() => {
     }
     function sprite(e, x, y, al, rot) {
       const u = e.q.u, base = 38 / 3.9 * (kMax * .8), z = k / (kMax * .8); // 그림은 한 크기로 만들어 두고 배율만 바꾼다
-      const s = ART.sprite(u, lookOf(arms[e.side], e.q), Math.max(8, Math.round(base * dpr / 2) * 2), e.side === me ? '#ffd95e' : '#ff5a43'); const fx_ = me === 0 ? e.fx : -e.fx;
+      const s = ART.sprite(u, lookOf(arms[e.side], e.q, e.man), Math.max(8, Math.round(base * dpr / 2) * 2), e.side === me ? '#ffd95e' : '#ff5a43'); const fx_ = me === 0 ? e.fx : -e.fx;
       g.globalAlpha = al; const c = rot ? Math.cos(rot) : 1, n = rot ? Math.sin(rot) * fx_ : 0; g.setTransform(c * fx_ * z, n * fx_ * z, -n * z, c * z, x * dpr, y * dpr); g.drawImage(s.cut, -s.cx, -s.cy); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.globalAlpha = 1; return s.top / dpr * z;
     }
+    /* 계급은 받침 앞에 갈매기로, 전쟁영웅은 별로 붙는다 */
+    function mark(x, y, [n, hero]) { const z = Math.min(2.2, Math.max(1.1, k * .34)), w = (n + (hero ? 1 : 0)) * 4.4 * z; let q = x - w / 2 + 2.2 * z; y += 2.6 * z; for (const [c, l] of [['#231a24', 3.4], ['#ffd95e', 1.5]]) { g.strokeStyle = g.fillStyle = c; g.lineWidth = l * z * .8; let p = q; g.lineCap = g.lineJoin = 'round'; for (let i = 0; i < n; i++, p += 4.4 * z) { g.beginPath(); g.moveTo(p - 1.6 * z, y + z); g.lineTo(p, y - .8 * z); g.lineTo(p + 1.6 * z, y + z); g.stroke(); } if (hero) { g.beginPath(); for (let i = 0; i < 10; i++) { const a = i * .6283 - 1.571, r = (i % 2 ? 1 : 2.3) * z; g.lineTo(p + Math.cos(a) * r, y + Math.sin(a) * r); } g.closePath(); g.lineWidth = c === '#231a24' ? 2 * z : .1; g.stroke(); g.fill(); } } }
     function draw(al) {
       g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#0d3236'; g.fillRect(0, 0, cv.width, cv.height); { const z = k * dpr / gs, x = (cw / 2 - cam.x * k) * dpr, y = (ch / 2 - cam.y * k) * dpr; g.setTransform(z, 0, 0, z, x, y); g.drawImage(land, 0, 0); } g.setTransform(dpr, 0, 0, dpr, 0, 0);
       for (const m of decal) { g.fillStyle = { mil: 'rgba(110,60,50,.3)', psy: 'rgba(90,80,150,.28)', mon: 'rgba(130,35,60,.32)', pla: 'rgba(70,110,50,.3)' }[m.u.f]; g.beginPath(); g.ellipse(VX(m.x), VY(m.y), m.st.sz * k * .8, m.st.sz * k * .45, 0, 0, 7); g.fill(); }
@@ -93,11 +96,12 @@ const BATTLE = (() => {
       if (e.stun > 0 || e.rootT > 0) { g.fillStyle = e.stun > 0 ? '#fff27a' : '#7a5536'; for (let i = 0; i < 3; i++) { const a = t * 6 + i * 2.1; g.beginPath(); g.arc(x + Math.cos(a) * 6, y - (e.stun > 0 ? top + 3 : 0) + Math.sin(a) * 2.4, 1.9, 0, 7); g.fill(); } }
         if (e.st.sz > 3) { const w = Math.max(18, e.st.sz * k * 1.9), yy = y - top - 7; g.fillStyle = '#231a24'; g.fillRect(x - w / 2 - 1, yy - 1, w + 2, 5); g.fillStyle = e.side === me ? '#ffd054' : '#ff6a52'; g.fillRect(x - w / 2, yy, w * Math.max(0, e.hp / e.mhp), 3);
           if (e.u.big && !e.sum && (e.u.boss || k > kFit * 1.5)) tags.push([e, x, yy - 4]); }
+        if (!e.sum && e.q.rk && e.q.rk[e.man]) mark(x, y, e.q.rk[e.man]); if (!e.sum && e.side === me && e.q.own && e.q.own[e.man] && !(tags.length && tags[tags.length - 1][0] === e)) tags.push([e, x, y - top - (e.st.sz > 3 ? 11 : 4)]);
       }
       // 이름표: 보스 먼저, 겹치면 엘리트는 생략
       const used = []; g.textAlign = 'center'; g.lineWidth = 3; g.strokeStyle = '#231a24'; g.lineJoin = 'round';
       for (const [e, x, y] of tags.sort((a, b) => !!b[0].u.boss - !!a[0].u.boss)) {
-        g.font = '700 ' + (e.u.boss ? 14 : 13) + "px 'IBM Plex Sans KR',sans-serif"; const n = nameOf(e.q), w = g.measureText(n).width / 2, tx = Math.min(cw - w - 2, Math.max(w + 2, x));
+        g.font = '700 ' + (e.u.boss ? 14 : 13) + "px 'IBM Plex Sans KR',sans-serif"; const n = e.q.own && e.q.own[e.man] || nameOf(e.q), w = g.measureText(n).width / 2, tx = Math.min(cw - w - 2, Math.max(w + 2, x));
         if (!e.u.boss && used.some(r => Math.abs(r[0] - tx) < r[2] + w && Math.abs(r[1] - y) < 14)) continue;
         used.push([tx, y, w]); g.strokeText(n, tx, y); g.fillStyle = e.side === me ? '#ffe9a6' : '#ffc4b8'; g.fillText(n, tx, y);
       }
