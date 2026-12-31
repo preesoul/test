@@ -1,6 +1,6 @@
 // Talks to the Claude API from the browser with the official SDK.
 
-import Anthropic from "../vendor/anthropic-sdk.js?v=a7da01d0aa";
+import Anthropic from "../vendor/anthropic-sdk.js?v=6f825652ff";
 
 export { Anthropic };
 
@@ -64,6 +64,13 @@ const addUsage = (sum, u) => {
   sum.cacheRead += count(u.cache_read_input_tokens);
   sum.cacheWrite += count(u.cache_creation_input_tokens);
 };
+
+/** Why a model refused, as far as the API says. */
+function whyRefused(message) {
+  const d = message.stop_details;
+  const text = [d?.category, d?.explanation].filter((x) => typeof x === "string" && x.trim()).join(": ");
+  return text ? text.replace(/\s+/g, " ").slice(0, 300) : "이유는 알려 주지 않음";
+}
 
 /**
  * Runs one turn. `messages` already ends with the user's message; the reply
@@ -134,13 +141,22 @@ export async function runTurn({ client, model, effort, system, messages, fallbac
         continue;
       }
       if (message.stop_reason === "refusal") {
-        // Whatever was written before the refusal is dropped with it.
-        if (streamed) on.reset?.();
-        throw new Error("모델이 이 요청에 답하지 않았습니다 (refusal). 메시지를 바꿔서 다시 보내 주세요.");
+        const who = message.model || model;
+        const why = whyRefused(message);
+        // What was written before the refusal stays, and is said to be cut off there. Its thinking is not whole, and goes.
+        const written = message.content.filter((b) => b.type === "text" && b.text.trim()).map((b) => ({ type: "text", text: b.text }));
+        if (!written.length && streamed.trim()) written.push({ type: "text", text: streamed });
+        if (!written.length) throw new Error(`${who}이(가) 이 요청을 거절했습니다 (${why}). 한 글자도 쓰지 않았습니다. 메시지를 바꾸거나 다른 모델로 다시 보내 주세요.`);
+        messages.push({ role: "assistant", content: written });
+        return { usage, refused: true, model: message.model, note: `${who}이(가) 여기서 답을 거절했습니다 (${why}). 거절하기 전까지 쓴 글은 지우지 않고 남겼습니다. 다음 답도 거절되면 '되돌리기'로 이 답을 지우고 다시 보내 보세요.` };
       }
       if (message.stop_reason === "max_tokens") note = "답이 길이 한도에서 잘렸습니다.";
       if (!content.some((b) => b.type === "text" && b.text.trim())) {
         throw new Error(note || `답이 비어 있습니다 (${message.stop_reason}).`);
+      }
+      // Another model took over because the one picked refused: said, and not only seen from the name.
+      if (withFallback && (message.content.some((b) => b.type === "fallback") || (message.model && !message.model.startsWith(model)))) {
+        note = `${model}이(가) 이 답을 거절해서 ${message.model || "다른 모델"}이(가) 대신 썼습니다. ${note}`.trim();
       }
       messages.push({ role: "assistant", content });
       return { usage, note, model: message.model };
@@ -158,7 +174,7 @@ export async function askOnce({ client, model, system, content, signal }) {
     { model, max_tokens: 8000, system, messages: [{ role: "user", content }], ...(NO_EFFORT.test(model) ? {} : { output_config: { effort: "low" } }) },
     { signal, maxRetries: 1 },
   );
-  if (message.stop_reason === "refusal") throw new Error("모델이 답하지 않았습니다 (refusal).");
+  if (message.stop_reason === "refusal") throw new Error(`${message.model || model}이(가) 답을 거절했습니다 (${whyRefused(message)}).`);
   return message.content
     .filter((b) => b.type === "text")
     .map((b) => b.text)

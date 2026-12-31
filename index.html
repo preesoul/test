@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>test</title>
-  <link rel="stylesheet" href="css/style.css?v=a7da01d0aa">
+  <link rel="stylesheet" href="css/style.css?v=6f825652ff">
 </head>
 <body>
 <div id="app">
@@ -68,6 +68,8 @@
         <label id="new-greet-row">첫 메시지
           <select id="new-greet"></select>
         </label>
+        <details id="new-card-cut" hidden><summary></summary><pre></pre></details>
+        <label class="check" id="new-card-whole-row" hidden><input id="new-card-whole" type="checkbox"> 빼지 않고 카드 원문 그대로 넣기</label>
       </div>
     </div>
     <label>제목 (비워도 됨)
@@ -388,6 +390,7 @@
 <dialog id="dlg-shot">
   <form method="dialog">
     <img id="shot-img" alt="">
+    <details id="shot-asked" hidden><summary>그림을 만들 때 보낸 지시문</summary><pre></pre></details>
     <div class="row end">
       <button type="button" id="shot-remove">대화에서 지우기</button>
       <button type="button" id="shot-save">저장</button>
@@ -408,6 +411,6 @@
   </form>
 </dialog>
 
-<script type="module" src="js/app.js?v=a7da01d0aa"></script>
+<script type="module" src="js/app.js?v=6f825652ff"></script>
 </body>
 </html>

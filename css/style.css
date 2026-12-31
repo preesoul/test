@@ -128,7 +128,7 @@ dialog details summary { cursor: pointer; color: var(--muted); font-size: 13px; 
 #new-scene { min-height: 130px; resize: vertical; }
 .msg p.held { color: var(--warn); font-size: 13px; border-left: 2px solid var(--warn); padding-left: 8px; }
 .trace.think div { color: var(--muted); font-size: 13px; padding: 4px 0 2px 14px; white-space: normal; }
-#dlg-setup pre { white-space: pre-wrap; word-break: break-word; font: inherit; font-size: 13px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; max-height: 40vh; overflow-y: auto; margin: 6px 0; }
+#dlg-setup pre, #dlg-new pre, #dlg-shot pre { white-space: pre-wrap; word-break: break-word; font: inherit; font-size: 13px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; max-height: 40vh; overflow-y: auto; margin: 6px 0; }
 #dlg-setup details pre { color: var(--muted); }
 #dlg-setup details > * + * { margin-top: 8px; }
 #dlg-setup details > summary span { color: var(--accent, inherit); }

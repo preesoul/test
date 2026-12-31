@@ -1,17 +1,17 @@
 // The page: sessions, the chat log, the dialogs.
 
-import { buildSystem, directorNote, sheetText, loreNow, pictureNote } from "./prompt.js?v=a7da01d0aa";
-import { makeClient, listModels, runTurn, askOnce, explain, DEFAULT_MODEL } from "./api.js?v=a7da01d0aa";
-import * as voice from "./voice.js?v=a7da01d0aa";
-import { castVoices } from "./cast.js?v=a7da01d0aa";
-import * as gemini from "./gemini.js?v=a7da01d0aa";
-import * as picture from "./picture.js?v=a7da01d0aa";
-import * as imagegen from "./imagegen.js?v=a7da01d0aa";
-import * as sync from "./sync.js?v=a7da01d0aa";
-import * as charx from "./charx.js?v=a7da01d0aa";
-import * as cardsync from "./cardsync.js?v=a7da01d0aa";
-import { gallery, unclear, kinds, wordOf } from "./cardpick.js?v=a7da01d0aa";
-import { dress, bare, tagged, markOf, marksIn, plainReply, pictureList, panelsOf, withoutPanels, playedCard, cleanAround, castOf, sameName, isStatusLabel } from "./cardview.js?v=a7da01d0aa";
+import { buildSystem, directorNote, sheetText, loreNow, pictureNote } from "./prompt.js?v=6f825652ff";
+import { makeClient, listModels, runTurn, askOnce, explain, DEFAULT_MODEL } from "./api.js?v=6f825652ff";
+import * as voice from "./voice.js?v=6f825652ff";
+import { castVoices } from "./cast.js?v=6f825652ff";
+import * as gemini from "./gemini.js?v=6f825652ff";
+import * as picture from "./picture.js?v=6f825652ff";
+import * as imagegen from "./imagegen.js?v=6f825652ff";
+import * as sync from "./sync.js?v=6f825652ff";
+import * as charx from "./charx.js?v=6f825652ff";
+import * as cardsync from "./cardsync.js?v=6f825652ff";
+import { gallery, unclear, kinds, wordOf } from "./cardpick.js?v=6f825652ff";
+import { dress, bare, tagged, markOf, marksIn, plainReply, pictureList, panelsOf, withoutPanels, playedCard, cleanAround, castOf, sameName, isStatusLabel } from "./cardview.js?v=6f825652ff";
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = "barp.settings";
@@ -712,7 +712,7 @@ function renderChat() {
       const u = s.usage?.[t.end];
       const warn = u?.note ? `<div class="warn">${escapeHtml(u.note)}</div>` : "";
       const shots = (s.shots?.[t.end] || []).filter(picture.isPictureId);
-      const pics = shots.length ? `<div class="shots">${shots.map((id) => `<img class="shot" alt="" data-pic="${id}" data-id="${id}" data-at="${t.end}">`).join("")}</div>` : "";
+      const pics = shots.length ? `<div class="shots">${shots.map((id) => `<img class="shot" alt="" data-pic="${id}" data-id="${id}" data-at="${t.end}">`).join("")}</div>${shots.map((id) => (s.drawn?.[id]?.held ? `<div class="warn">${escapeHtml(s.drawn[id].held)}</div>` : "")).join("")}` : "";
       const draw = drawable ? `<button type="button" class="draw" data-draw="${t.end}" title="이 답의 장면을 그림으로 만듭니다">🖼</button>` : "";
       const il = illus.get(s.messages[t.end]);
       const drawing = il?.state === "drawing" ? `<div class="status">삽화 그리는 중…</div>` : il?.state === "failed" ? `<div class="warn">삽화를 그리지 못했습니다: ${escapeHtml(il.text)}${il.link ? ` <a href="${escapeHtml(il.link)}" target="_blank" rel="noopener noreferrer">링크 열기</a>` : ""}</div>` : "";
@@ -872,7 +872,7 @@ async function send(text) {
     // The new reply is said aloud as it arrives, each speaker in their own voice.
     if (voiceOn() && state.settings.freeVoiceWhen === "auto") speakLast(s);
     // And drawn, when that is switched on. It takes a while, and the chat goes on meanwhile.
-    illustrate(s, s.messages.length - 1);
+    if (!result.refused) illustrate(s, s.messages.length - 1);
   } catch (err) {
     state.busy = false;
     await saveSession(s);
@@ -1192,13 +1192,21 @@ function openNew() {
 // The card the new chat is to start from, and what was filled in from it.
 const CARD_NOTE = $("new-card-note").textContent;
 const newCard = { card: null, filled: "", busy: false };
+/** The card as it is played: with nothing left out where the user asked for that. */
+const playNew = (card) => playedCard(card, cardWho(card), $("new-card-whole").checked);
 /** A card as the setup of a chat here: without its orders to the model and what it says for RisuAI's own screen. */
-const cardSetup = (card) => playedCard(card, cardWho(card)).setup;
+const cardSetup = (card) => playNew(card).setup;
 /** What was left out of a card, in a few words for the user. */
 function cutNote(card) {
-  const { cut } = playedCard(card, cardWho(card));
+  const { cut } = playNew(card);
   const parts = [cut.parts && `시스템 지시와 화면용 글 ${cut.parts}곳`, cut.lore && `로어북 ${cut.lore}개`].filter(Boolean);
-  return parts.length ? ` 대화에 방해되는 ${parts.join(", ")}는 뺐습니다.` : "";
+  return parts.length ? ` 대화에 방해되는 ${parts.join(", ")}${cut.lore ? "는" : "은"} 뺐습니다. 아래에서 뺀 글을 볼 수 있습니다.` : "";
+}
+/** The words left out of a card, to be read in full. */
+function drawCut(box, list) {
+  box.hidden = !list.length;
+  box.querySelector("summary").textContent = `카드에서 뺀 글 ${list.length}곳 보기`;
+  box.querySelector("pre").textContent = list.join("\n\n────\n\n");
 }
 const cardWho = (card, user = $("new-user").value.trim()) => ({ char: card.nickname || card.name, user: user || "유저" });
 
@@ -1220,6 +1228,7 @@ function pickCard(card) {
   $("new-first-row").hidden = false;
   $("new-card-drop").disabled = !card;
   if (!card) {
+    $("new-card-cut").hidden = $("new-card-whole-row").hidden = true;
     if (before && untouched) $("new-scene").value = "";
     if (before) $("new-names").value = "";
     newCard.filled = "";
@@ -1229,14 +1238,16 @@ function pickCard(card) {
   const words = [card.description, card.personality, card.scenario, card.examples, card.system, card.depth, card.after, ...card.greetings, ...card.lore.map((e) => e.text)].join("\n");
   $("new-user-row").hidden = !/\{\{\s*user\s*\}\}|<user>/i.test(words);
   newCard.filled = $("new-scene").value = cardSetup(card);
-  const played = playedCard(card, cardWho(card));
+  const played = playNew(card);
+  drawCut($("new-card-cut"), playedCard(card, cardWho(card)).cut.list);
+  $("new-card-whole-row").hidden = $("new-card-cut").hidden;
   $("new-names").value = readNames(castOf(card, played, cardWho(card)).map((n) => n.replace(/[,，、]/g, " ")).join(",")).join(", ");
   // The card's first line is there to be picked, and does not come up by itself.
   $("new-greet-row").hidden = !played.greetings.length;
   $("new-greet").innerHTML = `<option value="">쓰지 않음</option>` + played.greetings.map((g, i) => `<option value="${i}">${i ? `다른 첫 메시지 ${i}` : "카드의 첫 메시지로 시작"}</option>`).join("");
   $("new-greet").value = "";
   drawGreet();
-  $("new-card-more").hidden = $("new-user-row").hidden && $("new-greet-row").hidden;
+  $("new-card-more").hidden = $("new-user-row").hidden && $("new-greet-row").hidden && $("new-card-cut").hidden;
   $("new-create").disabled = false;
 }
 const drawGreet = () => ($("new-first-row").hidden = !!newCard.card && $("new-greet").value !== "");
@@ -1285,7 +1296,7 @@ async function createSession() {
   const opts = { length: state.settings.length, tone: state.settings.tone };
   const { card } = newCard;
   const who = card && cardWho(card);
-  const played = card && playedCard(card, who);
+  const played = card && playNew(card);
   // The card's first line, in this page's form: the model goes on as it begins, and the voices read by it.
   const first = card && $("new-greet").value !== "" ? played.greetings[Number($("new-greet").value)] || "" : "";
   const sheet = card ? cleanSheet({ lore: played.lore.filter(Boolean) }) : {};
@@ -1546,6 +1557,15 @@ $("new-card").onchange = async (e) => {
   $("new-card-note").textContent = CARD_NOTE;
   const card = id ? await charx.getCard(id).catch(() => null) : null;
   if ($("new-card").value === id) pickCard(card);
+};
+$("new-card-whole").onchange = () => {
+  if (!newCard.card) return;
+  // The greeting picked stays picked.
+  const greet = $("new-greet").value;
+  pickCard(newCard.card);
+  $("new-greet").value = greet;
+  drawGreet();
+  $("new-card-note").textContent = $("new-card-whole").checked ? "카드의 글을 하나도 빼지 않고 넣었습니다. 상태창 같은 화면용 지시가 답에 영향을 줄 수 있습니다." : `다시 정리해서 넣었습니다.${cutNote(newCard.card)}`;
 };
 $("new-card-drop").onclick = async () => {
   const { card } = newCard;
@@ -1877,7 +1897,12 @@ function readChat(raw) {
         const ids = Array.isArray(list) ? list.filter(picture.isPictureId).slice(0, SHOTS_MAX) : [];
         if (/^\d{1,6}$/.test(at) && ids.length) shots[at] = ids;
       }
-      return { ...(Object.keys(faces).length ? { faces } : {}), ...(Object.keys(shots).length ? { shots } : {}) };
+      const drawn = {};
+      for (const id of new Set(Object.values(shots).flat())) {
+        const d = plain(plain(raw.drawn)[id]);
+        if (word(d.prompt, 4000)) drawn[id] = { prompt: word(d.prompt, 4000), ...(word(d.held, 400) ? { held: word(d.held, 400) } : {}) };
+      }
+      return { ...(Object.keys(faces).length ? { faces } : {}), ...(Object.keys(shots).length ? { shots } : {}), ...(Object.keys(drawn).length ? { drawn } : {}) };
     })(),
     ...(Object.keys(voices).length ? { voices } : {}),
     ...(Object.keys(cleanSheet(raw.sheet)).length ? { sheet: cleanSheet(raw.sheet) } : {}),
@@ -2725,7 +2750,10 @@ const ILLUSTRATOR =
   "No speech bubbles, captions or lettering in the picture. If a style is given, name it at the end.\n\n" +
   "Answer in English, in this form and nothing else:\n" +
   "WHO: <the one listed character most in view, named exactly as listed, or none>\n" +
-  "<one paragraph, under 120 words, describing the picture>";
+  "<one paragraph, under 120 words, describing the picture>\n\n" +
+  "Nothing is held back silently. If you left out, softened or changed anything the reply has because of a limit of your own, add one last line, in Korean:\n" +
+  "HELD: <무엇을 어떻게 바꿨는지 한 문장>\n" +
+  "When nothing was held back there is no such line.";
 
 // What is being drawn or could not be, by the reply's own last message: {state: "drawing" | "failed", text, link}.
 // Not kept beyond this page. A reply written again is another message, even where it reads the same.
@@ -2769,23 +2797,28 @@ async function illustrate(s, end) {
       `<user_message>\n${asked.slice(0, 2000)}\n</user_message>\n<reply>\n${said.slice(0, 6000)}\n</reply>` +
       (style ? `\n<style>${style}</style>` : "");
     // No brief (the model would not write one, or could not be reached): the reply itself is what the picture is asked from.
-    const wrote = String((await writeOnce(ILLUSTRATOR, content).catch(() => "")) || "").slice(0, 4000);
+    let held = "";
+    const wrote = String((await writeOnce(ILLUSTRATOR, content).catch((err) => ((held = `그림 지시문을 쓰지 못해 답의 본문을 그대로 보냈습니다: ${err?.message || err}`), ""))) || "").slice(0, 4000);
     // The chat may have moved on while the brief was written: nothing is asked for a reply that is gone,
     // and who is in the chat is read again, since the setup may have been rewritten meanwhile.
     const cur = live();
     if (!cur) return;
     // The line that says who is in view, however the model dressed it: "WHO: x", "**WHO:** x", "- WHO：x".
     const WHO = /^[ \t>*-]*WHO\**[ \t]*[:：][ \t*]*([^\n]*)$/im;
+    const HELD = /^[ \t>*-]*HELD\**[ \t]*[:：][ \t*]*([^\n]*)$/gim;
     const line = WHO.exec(wrote);
-    const brief = wrote.replace(WHO, "").trim().slice(0, 2000) || said.replace(/\s+/g, " ").trim().slice(0, 1200);
+    const kept = [...wrote.matchAll(HELD)].map((m) => m[1].replace(/[*`]/g, "").trim()).filter((x) => x && !/^(?:none|없음|n\/a)\.?$/i.test(x)).join(" ");
+    if (kept) held = `그림 지시문을 쓰는 모델이 바꾼 것: ${kept}`;
+    const brief = wrote.replace(WHO, "").replace(HELD, "").trim().slice(0, 2000) || said.replace(/\s+/g, " ").trim().slice(0, 1200);
     const cast = castNames(cur);
     const faced = (name) => cast.includes(name) && !!cur.faces && Object.hasOwn(cur.faces, name) && picture.isPictureId(cur.faces[name]);
     // The brief says who is in view, or that nobody is. With no word of it, whoever speaks in the reply.
     const named = line ? line[1].replace(/[*`]/g, "").trim() : "";
     const who = line ? (faced(named) ? named : "") : speakerParts(cur, said).map((p) => p.who.name).find(faced) || "";
     const reference = who ? await picture.pictureBase64(cur.faces[who]) : null;
+    const asking = (reference ? `The attached picture shows the character ${who}. Keep this character's face, hair and look as in the picture.\n\n` : "") + brief + (style && !brief.includes(style) ? `\n\nStyle: ${style}` : "");
     const blob = await imagegen.makeImage(state.settings, {
-      prompt: (reference ? `The attached picture shows the character ${who}. Keep this character's face, hair and look as in the picture.\n\n` : "") + brief + (style && !brief.includes(style) ? `\n\nStyle: ${style}` : ""),
+      prompt: asking,
       reference,
       shape: Object.hasOwn(imagegen.SHAPES, state.settings.imageShape) ? state.settings.imageShape : "portrait",
     });
@@ -2795,6 +2828,10 @@ async function illustrate(s, end) {
     if (!now) return;
     const list = ((now.shots ??= {})[end] ??= []);
     if (!list.includes(id) && list.length < SHOTS_MAX) list.push(id);
+    // What the picture was asked for with stays beside it, and what was changed on the way.
+    (now.drawn ??= {})[id] = { prompt: asking.slice(0, 4000), ...(held ? { held: held.slice(0, 400) } : {}) };
+    const used = new Set(Object.values(now.shots).flat());
+    for (const old of Object.keys(now.drawn)) if (!used.has(old)) delete now.drawn[old];
     await saveSession(now);
     illus.delete(key);
   } catch (err) {
@@ -3030,6 +3067,12 @@ $("face-close").onclick = () => $("dlg-face").close();
 
 // A picture under a reply, seen large.
 const shot = { at: null, id: "", name: "" };
+/** The words an illustration was asked for with. */
+function drawAsked(d) {
+  $("shot-asked").hidden = !d;
+  $("shot-asked").open = false;
+  $("shot-asked").querySelector("pre").textContent = d ? [d.held, d.prompt].filter(Boolean).join("\n\n") : "";
+}
 $("shot-close").onclick = () => $("dlg-shot").close();
 $("shot-save").onclick = () => {
   const link = document.createElement("a");
@@ -3062,6 +3105,7 @@ $("log").addEventListener("click", async (e) => {
   if (pic) {
     Object.assign(shot, { at: Number(pic.dataset.at), id: pic.dataset.id, name: "" });
     $("shot-remove").hidden = false;
+    drawAsked(s.drawn?.[pic.dataset.id]);
     $("shot-img").src = pic.src;
     return $("dlg-shot").showModal();
   }
@@ -3071,6 +3115,7 @@ $("log").addEventListener("click", async (e) => {
     const name = String(cardOf(s)?.pictures[Number(own.dataset.cardpic)] || "image").replace(/[\\/:*?"<>|]/g, "_");
     Object.assign(shot, { at: null, id: "", name: /\.(webp|png|jpe?g|gif|avif)$/i.test(name) ? name : `${name}.webp` });
     $("shot-remove").hidden = true;
+    drawAsked(null);
     $("shot-img").src = own.src;
     return $("dlg-shot").showModal();
   }

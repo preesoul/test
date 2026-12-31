@@ -366,6 +366,9 @@ const ORDER = new RegExp(
   ].join("|"),
   "i",
 );
+/** Said of how far a scene may go. Whoever wrote the card decides that, and no line of it is left out as an order. */
+const CONTENT =
+  /\bs?nsfw\b|\bsfw\b|censor|\bexplicit|\bsex(?:ual(?:ly|ity)?|y)?\b|\berotic|\bsmut|\blewd|\bporn|\bkink|\bfetish|\bnud(?:e|ity)\b|\bgor[ey]\b|\bviolen|\bbrutal|\bprofan|\bswear|\bmature\b|\badult (?:content|themes?|scenes?)\b|검열|성적|성행위|성관계|성인 ?(?:용|물|콘텐츠|묘사|장면)|야한|야하게|에로|19금|노골|수위|잔인|폭력|유혈|고어|욕설|비속어|신음|정사 ?(?:장면|씬)|섹스/i;
 const OUTPUT = /\b(?:output|display|print|format|append|respond|reply|response|show (?:this|the|a)|at the (?:end|bottom|top|beginning|start) of)\b|출력|표시|형식|양식|포맷|하단|상단|마지막에|맨 끝|작성/i;
 /** Something the program shows beside the story. */
 const SCREEN =
@@ -376,9 +379,6 @@ const FORM = /\[[^\]\n]*\|[^\]\n]*\|[^\]]*\]|^[^|\n]*[:：][^|\n]*\|[^|\n]*[:：
 const WHEN = /\b(?:always|must|every|each|output|format|append|at the (?:end|bottom|top|start|beginning))\b|출력|매 ?(?:턴|번)|마다|마지막에|끝에|하단|상단|반드시|항상|형식|양식|포맷/i;
 const FACT =
   /^[\s\-*•·#>[(【]*(?:(?:full |real |first |last |nick|core |brief )?(?:name|age|gender|sex|race|species|birthday|nationality|hair|hairstyle|eyes?|face|height|weight|body|figure|dress|clothes|clothing|outfit|appearance|looks|personality|traits?|occupation|job|role|class|residence|home|background|backstory|likes?|dislikes?|hobby|hobbies|habits?|speech|speaking style|way of speaking|tone|relationships?|family|abilit(?:y|ies)|powers?|skills?|weapons?|weakness(?:es)?|goals?|fears?|secrets?|world|world ?view|setting|scenario|location|history|geography|factions?|culture|religion|politics|magic|이름|본명|별명|나이|연령|성별|종족|생일|국적|출신|신장|키|체중|몸무게|신체|체형|몸매|외모|외형|머리|눈|얼굴|복장|옷차림|의상|성격|기질|직업|직위|신분|소속|거주지|배경|과거|좋아하는|싫어하는|취미|습관|버릇|말투|어조|호칭|대사 ?예시|관계|가족|능력|특기|무기|약점|목표|두려움|비밀|세계관|세계|설정|지역|장소|도시|나라|국가|역사|지리|세력|문화|종교|정치|마법|종족)(?:[^:：\n]{0,24}))\**\s*[\])】]?\s*\**\s*[:：=(]/im;
-/** Headings under which a card puts its orders. */
-const ORDERS_HEAD =
-  /\b(?:instructions?|guidelines?|system|prompt|output|response|format(?:ting)?|narration|narrative|writing|role-?play(?:ing)?|important|critical|core|general|absolute|mandatory) ?(?:rules?|style|format|instructions?|guidelines?|settings?|prompt|principles?)?\b|\b(?:instructions?|guidelines?|commands?|directives?)\b|\bUI\b|\bNSFW\b|출력|형식|양식|시스템|프롬프트|지침|지시|명령어|커맨드|인터페이스|선택지|상태 ?창|서술|문체|답변|응답|롤플레|역할극|유의 ?사항|주의 ?사항|규칙|금지 ?사항|\brules?\b/i;
 const HEAD_MARK = /^\s*(?:(#{1,6})\s+\S|[-=_*]{3,}\s*$|\*\*[^*\n]{1,80}\*\*\s*:?\s*$|[[【<〈《][^\]】>〉》\n|:]{1,60}[\]】>〉》]\s*:?\s*$|[■▶◆●□◇※]\s*\S[^\n]{0,60}$)/;
 const PICTURE_TALK = /<img\b|\{\{\s*(?:img|image|asset|emotion|raw)::|\b(?:image|picture|asset|emotion|expression|illustration) ?(?:tags?|names?|list|keywords?|commands?|output)\b|(?:이미지|그림|에셋|삽화|표정|감정|일러스트) ?(?:태그|이름|목록|리스트|출력|키워드|명령|코드|삽입)/i;
 
@@ -404,48 +404,52 @@ function sections(text) {
  * A text of a card without its orders and screens. `heads` are how the blocks begin that the card draws screens from,
  * `names` the names of its pictures, `who` the names filled in for {{char}} and {{user}}. `orders` is for the fields cards
  * keep their orders in: there, what is neither about the world nor about the pictures goes. `only` limits the cutting to what
- * it answers true for. Answers {text, cut: how many parts went}.
+ * it answers true for. What goes is put into `gone`, for the user to see. Answers {text, cut: how many parts went}.
+ * Of a paragraph that holds orders only those lines go: what it says of the people in it stays.
  */
-export function cleanText(text, { heads = [], names = [], user = "", orders = false, only = null } = {}) {
+export function cleanText(text, { heads = [], names = [], user = "", orders = false, only = null, gone = [] } = {}) {
   let cut = 0;
   const flat = (x) => x.replace(/\s+/g, "");
   const forScreen = (x) => heads.some((h) => flat(x).includes(h));
   // The name put in for {{user}}, so that "never write what <that name> says" is still seen for what it is.
   const marked = (x) => (user?.length > 1 ? x.split(user).join("@USER@") : x);
-  const isOrder = (line) => ORDER.test(marked(line));
+  const isOrder = (line) => ORDER.test(marked(line)) && !CONTENT.test(line);
   const picture = (x) => PICTURE_TALK.test(x) || names.filter((n) => x.includes(n)).length > 1;
   const mine = (x) => !only || only(x);
   const html = (x) => /<[a-z]+\s[^<>]*(?:style|class|onclick|risu-\w+)\s*=/i.test(x);
   const form = (x) => FORM.test(x) && OUTPUT.test(x) && !picture(x);
-  const drop = (x) => (mine(x) ? (cut++, "") : x);
+  const drop = (x) => (mine(x) ? (cut++, gone.push(x.trim()), "") : x);
+  // A block for a screen goes whole, but for what it says of how far a scene may go.
+  const dropAll = (para) => {
+    const kept = para.split("\n").filter((x) => CONTENT.test(x) && !SCREEN.test(x) && !/[|<>{}]/.test(x));
+    if (!kept.length) return drop(para);
+    drop(para.split("\n").filter((x) => !kept.includes(x)).join("\n"));
+    return kept.join("\n");
+  };
 
   text = text.replace(/<(style|script|svg)\b[^<>]*>[\s\S]*?<\/\1\s*>/gi, drop);
-  let under = 0; // The level of a heading whose orders are being left out.
+  let under = 0; // The level of a heading whose screens are being left out.
   const kept = [];
   for (const s of sections(text)) {
     const body = s.paras.join("\n\n");
     const all = `${s.head}\n${body}`;
     if (s.level <= under) under = 0;
     const lines = body.split("\n").filter((x) => x.trim());
-    const told = lines.filter(isOrder).length;
     const screen = forScreen(body) || form(all) || (SCREEN.test(s.head) && !FACT.test(s.head)) || html(body);
-    const orderly = s.head && ORDERS_HEAD.test(s.head) && (told > 0 || !lines.length);
-    // A heading over orders alone takes what stands under it along; one over nothing yet says nothing of it.
-    if ((screen || (orderly && told >= lines.length / 2)) && lines.length && s.level < 7 && !under) under = s.level;
+    // A heading over a screen takes what stands under it along; one over nothing yet says nothing of it.
+    if (screen && lines.length && s.level < 7 && !under) under = s.level;
     const out = [];
     for (const para of s.paras) {
       const rows = para.split("\n").filter((x) => x.trim());
       const bad = rows.filter(isOrder).length;
       const fact = FACT.test(para.replace(TAG, "")) || (rows.length === 1 && FACT.test(s.head) && !bad);
       if (picture(para) && !forScreen(para) && !html(para.replace(PICTURES, ""))) out.push(para);
-      else if (forScreen(para) || (html(para) && !fact) || (FORM.test(para) && (screen || OUTPUT.test(para)))) out.push(drop(para));
+      else if (forScreen(para) || (html(para) && !fact) || (FORM.test(para) && (screen || OUTPUT.test(para)))) out.push(dropAll(para));
       else if (picture(s.head)) out.push(para);
-      else if (screen || under) out.push(fact && !SCREEN.test(para) && bad < rows.length / 2 ? para : drop(para));
-      else if (SCREEN.test(para) && WHEN.test(para) && !fact) out.push(drop(para));
-      else if (orders && SCREEN.test(para) && !fact) out.push(drop(para));
-      else if ((orderly || orders) && bad && !fact) out.push(drop(para));
-      else if (bad >= rows.length / 2 && !fact) out.push(drop(para));
-      // One order among the facts goes alone.
+      else if (screen || under) out.push(fact && !SCREEN.test(para) && bad < rows.length / 2 ? para : dropAll(para));
+      else if (SCREEN.test(para) && WHEN.test(para) && !fact) out.push(dropAll(para));
+      else if (orders && SCREEN.test(para) && !fact) out.push(dropAll(para));
+      // An order goes alone, and what stands beside it stays.
       else if (bad || SCREEN.test(para)) out.push(para.split("\n").filter((x) => !(isOrder(x) || (SCREEN.test(x) && WHEN.test(x))) || FACT.test(x) || picture(x) || drop(x)).join("\n"));
       else out.push(para);
     }
@@ -473,12 +477,12 @@ export function cleanText(text, { heads = [], names = [], user = "", orders = fa
 }
 
 /** An entry of lore as it is kept, or null when there is nothing in it but orders and screens. */
-export function cleanLore(entry, { heads = [], names = [], who = {}, vars = NONE }) {
+export function cleanLore(entry, { heads = [], names = [], who = {}, vars = NONE, gone = [] }) {
   const keys = String(entry.keys || "").split(/[,&]+/).map((k) => k.trim()).filter(Boolean);
   // Called up by a command, and not by anything said in the story.
   if (keys.length && keys.every((k) => /^[/!.][\p{L}]/u.test(k))) return null;
   const env = { ...who, vars };
-  const asked = { heads, names, user: who.user };
+  const asked = { heads, names, user: who.user, gone };
   if (heads.some((h) => entry.text.replace(/\s+/g, "").includes(h)) && !FACT.test(entry.text)) return null;
   const whole = plainWords(entry.text, env);
   const words = whole || plainWords(allBranches(entry.text), env);

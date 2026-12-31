@@ -3,7 +3,7 @@
 // the feeling a picture's name says and the reply tells of, and where there is none to go by, by the one everyday
 // picture of whoever speaks. What is a place and not a person is told by its name, or by being wider than it is high.
 
-import { plainName } from "./charx.js?v=a7da01d0aa";
+import { plainName } from "./charx.js?v=6f825652ff";
 
 // [feeling, how pictures of it are named, how a reply tells of it]. The more particular come first.
 const MOODS = [
@@ -59,9 +59,12 @@ const isPlace = (word) => PLACE.test(word) || PLACE_END.test(word);
 /** Clothes and the like: what somebody is in, and not who they are. */
 const WORN =
   /^(?:dress|suit|uniform|school ?uniform|casual|swim(?:suit|wear)?|bikini|pajamas?|coat|hoodie|shirt|sweater|apron|maid|armou?r|underwear|lingerie|panty|panties|nude|naked|clothed|outfit|clothes|img|image|picture|pic|asset|emotion|face|standing|portrait|profile|main|full|half|upper|body|cg|교복|사복|정장|제복|수영복|비키니|잠옷|코트|평상복|속옷|알몸|나체|누드|옷|의상|이미지|그림|표정|감정|얼굴|스탠딩|전신|상반신|프로필|메인)$/;
-/** What is not shown by itself, but only where the picture before was of the kind. */
+/** Pictures of somebody undressed or in the act: for a scene that is like that, and there before the others. */
 const BARE =
   /nud(?:e|ity)|naked|nsfw|sex|cum|orgasm|creampie|penis|cock|pussy|vagina|anal|anus|ass(?:hole)?$|breast|boob|nipple|tits|paizuri|fellatio|blowjob|handjob|cunnilingus|missionary|doggy|cowgirl|masturbat|ahegao|lingerie|underwear|pant(?:y|ies)|undress|clotheslift|grabbed|spread|lustful|aroused|알몸|나체|누드|섹스|야짤|삽입|사정|절정|자위|가슴|엉덩이|팬티|속옷|탈의|발정/i;
+/** A scene of the kind, in the words of a reply. */
+const BARE_SCENE =
+  /\b(?:nude|naked|undress\w*|topless|strip(?:s|ped|ping)?|orgasm\w*|moan\w*|nipples?|penis|cock|pussy|clit\w*|sex|thrust\w*|cum(?:s|ming)?|masturbat\w*|blowjob|lingerie|panties)\b|알몸|나체|벌거벗|발가벗|맨몸|속옷|팬티|브래지어|브라를|옷을 (?:벗|풀|끌어)|옷이 (?:벗|흘러)|(?:치마|바지|셔츠|단추)[를을]? ?(?:벗|풀|내리|걷)|젖꼭지|유두|젖가슴|신음|애무|삽입|섹스|정사|성기|음부|클리|허벅지 ?(?:안쪽|사이)|사정(?:했|하며|하고|한다)|절정에/i;
 const PLAIN_FACE = /^(?:main|face|standing|portrait|profile|full|front|메인|얼굴|스탠딩|전신|프로필)$/;
 
 // Names are compared by how they sound, as a card writes 유즈키 and calls her pictures "yuzuki".
@@ -239,8 +242,8 @@ export function gallery(card, { names = [], setup = "", shapes = {}, seen = {}, 
   for (const f of list) wide.set(f.rest.join(" "), (wide.get(f.rest.join(" ")) || 0) + 1);
 
   /** The family of somebody's everyday picture. There is one wherever they have a picture at all. */
-  const everyday = (name, before = null) =>
-    best(theirs(name), (f) => 100 + (f.mood === "neutral" ? 60 : f.plain ? 45 : !f.mood && f.ids.length === f.words.length && f.ids.length < 3 ? 35 : f.mood === "smile" ? 30 : f.mood ? 5 : 10) + (f.bare && !before?.bare ? -90 : 0) + (shape(f) && shape(f) < 1 ? 4 : 0) + (f.ids.length || f.place ? 0 : 6) + (before ? like(f, before) * 80 : Math.min(wide.get(f.rest.join(" ")), 10)));
+  const everyday = (name, before = null, hot = false, still = hot || !!before?.bare) =>
+    best(theirs(name), (f) => 100 + (f.mood === "neutral" ? 60 : f.plain ? 45 : !f.mood && f.ids.length === f.words.length && f.ids.length < 3 ? 35 : f.mood === "smile" ? 30 : f.mood ? 5 : 10) + ((f.bare ? still : !hot) ? 0 : -90) + (shape(f) && shape(f) < 1 ? 4 : 0) + (f.ids.length || f.place ? 0 : 6) + (before ? like(f, before) * 80 : Math.min(wide.get(f.rest.join(" ")), 10)));
 
   return {
     /** Whether a picture shows a person, and not a place or a thing. */
@@ -268,20 +271,23 @@ export function gallery(card, { names = [], setup = "", shapes = {}, seen = {}, 
       const before = last >= 0 && (at.get(last)?.owner || "") === (several ? who : at.get(last)?.owner || "") ? at.get(last) : null;
       const moods = [...new Set([...want.map(moodOf).filter(Boolean).reverse(), ...moodsIn(text)])];
       const near = moods.slice(0, 1).flatMap((m) => KIN[m] || []);
-      const found = moods.length || want.length
+      // The scene says whether a picture is to be of the kind: the reply's own words, the name asked for, or the picture just before.
+      const hot = BARE_SCENE.test(text) || BARE.test(asked);
+      const still = hot || !!before?.bare;
+      const found = moods.length || want.length || hot
         ? best(from, (f) => {
             const named = want.filter((w) => f.words.includes(w)).length;
             const exact = !f.mood && named && f.words.at(-1) === want.at(-1);
             const i = moods.indexOf(f.mood);
             const feel = exact ? 40 : f.mood && i >= 0 ? 40 - i * 6 : near.includes(f.mood) ? 14 - near.indexOf(f.mood) : 0;
-            if (!feel || (f.bare && !named && !before?.bare)) return 0;
-            return feel + named * 8 + like(f, before) * 80 + (before ? 0 : Math.min(wide.get(f.rest.join(" ")), 20) / 2);
+            if (!(feel || (f.bare && hot)) || (f.bare && !still && !named)) return 0;
+            return feel + (f.bare && hot ? 45 : 0) + named * 8 + like(f, before) * 80 + (before ? 0 : Math.min(wide.get(f.rest.join(" ")), 20) / 2);
           })
         : null;
       // No feeling to go by, or no picture of it: the everyday one, always the same.
       const n = set(who);
-      const basic = found ? null : everyday(who, before);
-      if (!found) return n >= 0 && !(before?.bare && basic && !at.get(n).bare) ? n : (basic?.numbers[0] ?? -1);
+      const basic = found ? null : everyday(who, before, hot);
+      if (!found) return n >= 0 && !(still && basic?.bare && !at.get(n).bare) ? n : (basic?.numbers[0] ?? -1);
       // In other clothes than those of a moment ago only where the feeling is worth it.
       const other = found.numbers.filter((x) => x !== last);
       const pool = other.length ? other : found.numbers;

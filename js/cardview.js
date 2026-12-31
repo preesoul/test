@@ -2,8 +2,8 @@
 // and shown in it, and everything else a card adds for RisuAI's screen (status windows, made-up web pages) is
 // taken out, so that a chat from a card reads, sounds and looks as any other chat here does, with pictures.
 
-import { plainName, setupOf } from "./charx.js?v=a7da01d0aa";
-import { scrub, plainWords, cleanText, cleanLore, peopleIn, sameName, isStatusLabel } from "./cardclean.js?v=a7da01d0aa";
+import { plainName, setupOf } from "./charx.js?v=6f825652ff";
+import { scrub, plainWords, cleanText, cleanLore, peopleIn, sameName, isStatusLabel } from "./cardclean.js?v=6f825652ff";
 
 // --- finding a picture by the name a reply gives it ---------------------------------
 
@@ -240,7 +240,7 @@ function withoutBlocks(text, panels, live) {
 
 /**
  * A card's words without its orders and screens (js/cardclean.js), with the names filled in: {setup, lore, greetings,
- * panels, cut: {parts, lore}}. `firsts` are the greetings in the card's own order, those with no words among them. `lore` has a place for every entry of the card, null for one that is left out.
+ * panels, cut: {parts, lore, list}}, `list` being the words left out. `firsts` are the greetings in the card's own order, those with no words among them. `lore` has a place for every entry of the card, null for one that is left out.
  * `whole` gives them as the card has them, only filled in.
  */
 export function playedCard(card, who, whole = false) {
@@ -248,10 +248,10 @@ export function playedCard(card, who, whole = false) {
   const panels = panelsOf(card);
   const fill = (x) => plainWords(x, env);
   const asked = { heads: panels.map((p) => opening(p.in)).filter(Boolean), names: indexOf(card).families.map((f) => f.stem).filter((n) => n.length > 3), who, user: who.user };
-  const cut = { parts: 0, lore: 0 };
+  const cut = { parts: 0, lore: 0, list: [] };
   const clean = (x, orders) => {
     if (whole) return fill(x);
-    const { text, cut: n } = cleanText(fill(x), { ...asked, orders });
+    const { text, cut: n } = cleanText(fill(x), { ...asked, orders, gone: cut.list });
     cut.parts += n;
     return text;
   };
@@ -259,8 +259,12 @@ export function playedCard(card, who, whole = false) {
   for (const k of ["description", "personality", "scenario", "examples"]) words[k] = clean(card[k], false);
   for (const k of ["system", "depth", "after"]) words[k] = clean(card[k], true);
   const lore = card.lore.map((e) => {
-    const kept = whole ? { ...e, title: fill(e.title), text: fill(e.text) } : cleanLore(e, { ...asked, vars: card.vars });
+    const gone = [];
+    const kept = whole ? { ...e, title: fill(e.title), text: fill(e.text) } : cleanLore(e, { ...asked, vars: card.vars, gone });
     if (!kept) cut.lore++;
+    else cut.parts += gone.length;
+    const lines = kept ? gone : [e.text];
+    cut.list.push(...lines.filter((x) => x?.trim()).map((x) => `[로어북${e.title ? `: ${e.title}` : ""}] ${x.trim()}`));
     return kept;
   });
   const firsts = card.greetings.map((g) => plainReply(fill(g), panels));
