@@ -1,17 +1,17 @@
 // The page: sessions, the chat log, the dialogs.
 
-import { buildSystem, directorNote, sheetText, loreNow, pictureNote } from "./prompt.js?v=34d24b99d5";
-import { makeClient, listModels, runTurn, askOnce, explain, DEFAULT_MODEL } from "./api.js?v=34d24b99d5";
-import * as voice from "./voice.js?v=34d24b99d5";
-import { castVoices } from "./cast.js?v=34d24b99d5";
-import * as gemini from "./gemini.js?v=34d24b99d5";
-import * as picture from "./picture.js?v=34d24b99d5";
-import * as imagegen from "./imagegen.js?v=34d24b99d5";
-import * as sync from "./sync.js?v=34d24b99d5";
-import * as charx from "./charx.js?v=34d24b99d5";
-import * as cardsync from "./cardsync.js?v=34d24b99d5";
-import { gallery, unclear, kinds, wordOf } from "./cardpick.js?v=34d24b99d5";
-import { dress, bare, tagged, markOf, marksIn, plainReply, pictureList, panelsOf, withoutPanels, playedCard, cleanAround, castOf, sameName, isStatusLabel } from "./cardview.js?v=34d24b99d5";
+import { buildSystem, directorNote, sheetText, loreNow, pictureNote } from "./prompt.js?v=ae361e24d0";
+import { makeClient, listModels, runTurn, askOnce, explain, DEFAULT_MODEL } from "./api.js?v=ae361e24d0";
+import * as voice from "./voice.js?v=ae361e24d0";
+import { castVoices } from "./cast.js?v=ae361e24d0";
+import * as gemini from "./gemini.js?v=ae361e24d0";
+import * as picture from "./picture.js?v=ae361e24d0";
+import * as imagegen from "./imagegen.js?v=ae361e24d0";
+import * as sync from "./sync.js?v=ae361e24d0";
+import * as charx from "./charx.js?v=ae361e24d0";
+import * as cardsync from "./cardsync.js?v=ae361e24d0";
+import { gallery, unclear, kinds, wordOf } from "./cardpick.js?v=ae361e24d0";
+import { dress, bare, tagged, markOf, marksIn, plainReply, pictureList, panelsOf, withoutPanels, playedCard, cleanAround, castOf, sameName, isStatusLabel } from "./cardview.js?v=ae361e24d0";
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = "barp.settings";
@@ -877,7 +877,7 @@ async function send(text) {
     state.busy = false;
     await saveSession(s);
     renderChat();
-    showError(state.abort.signal.aborted ? "중단했습니다. '다시 보내기'로 이어서 받을 수 있습니다." : explain(err));
+    showError(state.abort.signal.aborted ? "중단했습니다. 쓰던 답은 남기지 않았습니다. '다시 보내기'를 누르면 처음부터 다시 씁니다." : explain(err));
   } finally {
     state.busy = false;
     updateButtons();

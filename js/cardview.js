@@ -2,8 +2,8 @@
 // and shown in it, and everything else a card adds for RisuAI's screen (status windows, made-up web pages) is
 // taken out, so that a chat from a card reads, sounds and looks as any other chat here does, with pictures.
 
-import { plainName, setupOf } from "./charx.js?v=34d24b99d5";
-import { scrub, plainWords, cleanText, cleanLore, hiddenWords, everyWord, peopleIn, sameName, isStatusLabel } from "./cardclean.js?v=34d24b99d5";
+import { plainName, setupOf } from "./charx.js?v=ae361e24d0";
+import { scrub, plainWords, cleanText, cleanLore, hiddenWords, everyWord, peopleIn, sameName, isStatusLabel } from "./cardclean.js?v=ae361e24d0";
 
 // --- finding a picture by the name a reply gives it ---------------------------------
 
