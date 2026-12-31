@@ -225,7 +225,6 @@ async function shuut(settings, { prompt, reference, shape }, signal) {
   const about = shuutModels.get(known);
   const takes = about?.input_schema?.properties ?? {};
   if (about?.kind !== "image" || !takes.prompt) throw new ImageError("글로 그림을 그리는 모델이 아닙니다. 설정에서 다른 모델을 골라 주세요.");
-  if (about.adult) throw new ImageError("shuut의 18+ 모델은 이 페이지에서 쓰지 않습니다. 설정에서 다른 모델을 골라 주세요.");
   if (about.available === false) throw new ImageError("shuut에서 지금 쓸 수 없는 모델입니다. 설정에서 다른 모델을 골라 주세요.");
 
   const withPicture = reference && takes.images;
