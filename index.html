@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>test</title>
-  <link rel="stylesheet" href="css/style.css?v=3b1e79c845">
+  <link rel="stylesheet" href="css/style.css?v=beba3b5e13">
 </head>
 <body>
 <div id="app">
@@ -188,11 +188,12 @@
       <select id="set-image-provider">
         <option value="gemini">Google Gemini (Nano Banana)</option>
         <option value="openai">OpenAI (GPT Image)</option>
+        <option value="shuut">shuut (여러 모델, 크레딧 충전식)</option>
       </select>
     </label>
     <label>그곳의 API 키
       <input id="set-image-key" type="password" autocomplete="off" spellcheck="false">
-      <small>키는 이 브라우저에만 저장되고 그 서비스에만 보냅니다. 두 곳의 키를 각각 넣어 두고 바꿔 가며 쓸 수 있습니다. 그릴 내용과 기준 사진은 그 서비스로 전송되고, 무엇을 그려 주는지는 그 서비스의 기준을 따릅니다.</small>
+      <small>키는 이 브라우저에만 저장되고 그 서비스에만 보냅니다. 곳마다 키를 따로 넣어 두고 바꿔 가며 쓸 수 있습니다. 그릴 내용과 기준 사진은 그 서비스로 전송되고, 무엇을 그려 주는지는 그 서비스의 기준을 따릅니다.</small>
     </label>
     <label>모델 (비우면 맨 위 것)
       <input id="set-image-model" type="text" list="set-image-models" autocomplete="off" spellcheck="false">
@@ -242,6 +243,9 @@
       </label>
       <label>OpenAI 이미지 API 주소 (비우면 기본값)
         <input id="set-image-base-openai" type="url" placeholder="https://api.openai.com">
+      </label>
+      <label>shuut API 주소 (비우면 기본값)
+        <input id="set-image-base-shuut" type="url" placeholder="https://shuut.ai">
       </label>
       <label>GitHub API 주소 (비우면 기본값)
         <input id="set-sync-base" type="url" placeholder="https://api.github.com">
@@ -404,6 +408,6 @@
   </form>
 </dialog>
 
-<script type="module" src="js/app.js?v=3b1e79c845"></script>
+<script type="module" src="js/app.js?v=beba3b5e13"></script>
 </body>
 </html>

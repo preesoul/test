@@ -1,17 +1,17 @@
 // The page: sessions, the chat log, the dialogs.
 
-import { buildSystem, directorNote, sheetText, loreNow, pictureNote } from "./prompt.js?v=3b1e79c845";
-import { makeClient, listModels, runTurn, askOnce, explain, DEFAULT_MODEL } from "./api.js?v=3b1e79c845";
-import * as voice from "./voice.js?v=3b1e79c845";
-import { castVoices } from "./cast.js?v=3b1e79c845";
-import * as gemini from "./gemini.js?v=3b1e79c845";
-import * as picture from "./picture.js?v=3b1e79c845";
-import * as imagegen from "./imagegen.js?v=3b1e79c845";
-import * as sync from "./sync.js?v=3b1e79c845";
-import * as charx from "./charx.js?v=3b1e79c845";
-import * as cardsync from "./cardsync.js?v=3b1e79c845";
-import { gallery, unclear, kinds, wordOf } from "./cardpick.js?v=3b1e79c845";
-import { dress, bare, tagged, markOf, marksIn, plainReply, pictureList, panelsOf, withoutPanels, playedCard, cleanAround, castOf, sameName, isStatusLabel } from "./cardview.js?v=3b1e79c845";
+import { buildSystem, directorNote, sheetText, loreNow, pictureNote } from "./prompt.js?v=beba3b5e13";
+import { makeClient, listModels, runTurn, askOnce, explain, DEFAULT_MODEL } from "./api.js?v=beba3b5e13";
+import * as voice from "./voice.js?v=beba3b5e13";
+import { castVoices } from "./cast.js?v=beba3b5e13";
+import * as gemini from "./gemini.js?v=beba3b5e13";
+import * as picture from "./picture.js?v=beba3b5e13";
+import * as imagegen from "./imagegen.js?v=beba3b5e13";
+import * as sync from "./sync.js?v=beba3b5e13";
+import * as charx from "./charx.js?v=beba3b5e13";
+import * as cardsync from "./cardsync.js?v=beba3b5e13";
+import { gallery, unclear, kinds, wordOf } from "./cardpick.js?v=beba3b5e13";
+import { dress, bare, tagged, markOf, marksIn, plainReply, pictureList, panelsOf, withoutPanels, playedCard, cleanAround, castOf, sameName, isStatusLabel } from "./cardview.js?v=beba3b5e13";
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = "barp.settings";
@@ -715,7 +715,7 @@ function renderChat() {
       const pics = shots.length ? `<div class="shots">${shots.map((id) => `<img class="shot" alt="" data-pic="${id}" data-id="${id}" data-at="${t.end}">`).join("")}</div>` : "";
       const draw = drawable ? `<button type="button" class="draw" data-draw="${t.end}" title="이 답의 장면을 그림으로 만듭니다">🖼</button>` : "";
       const il = illus.get(s.messages[t.end]);
-      const drawing = il?.state === "drawing" ? `<div class="status">삽화 그리는 중…</div>` : il?.state === "failed" ? `<div class="warn">삽화를 그리지 못했습니다: ${escapeHtml(il.text)}</div>` : "";
+      const drawing = il?.state === "drawing" ? `<div class="status">삽화 그리는 중…</div>` : il?.state === "failed" ? `<div class="warn">삽화를 그리지 못했습니다: ${escapeHtml(il.text)}${il.link ? ` <a href="${escapeHtml(il.link)}" target="_blank" rel="noopener noreferrer">링크 열기</a>` : ""}</div>` : "";
       el.innerHTML = botHtml(s, t.texts, pics + drawing + warn + usageLine(u) + draw + (greeting && n === 1 && !state.busy ? `<div class="usage"><button type="button" class="link" data-first-drop>첫 메시지 지우기</button></div>` : ""), t.thoughts, true, t.end, seen?.get(t.end));
     } else {
       el.innerHTML = format(t.text);
@@ -2727,7 +2727,7 @@ const ILLUSTRATOR =
   "WHO: <the one listed character most in view, named exactly as listed, or none>\n" +
   "<one paragraph, under 120 words, describing the picture>";
 
-// What is being drawn or could not be, by the reply's own last message: {state: "drawing" | "failed", text}.
+// What is being drawn or could not be, by the reply's own last message: {state: "drawing" | "failed", text, link}.
 // Not kept beyond this page. A reply written again is another message, even where it reads the same.
 const illus = new WeakMap();
 const autoImage = () => state.settings.freeAutoImage === true && !!imagegen.imageKey(state.settings);
@@ -2798,7 +2798,7 @@ async function illustrate(s, end) {
     await saveSession(now);
     illus.delete(key);
   } catch (err) {
-    illus.set(key, { state: "failed", text: (err?.message || String(err)).slice(0, 300) });
+    illus.set(key, { state: "failed", text: (err?.message || String(err)).slice(0, 300), link: err?.link || "" });
   } finally {
     if (illus.get(key)?.state === "drawing") illus.delete(key);
     show();
@@ -2975,7 +2975,13 @@ $("face-make").onclick = async () => {
     $("face-made-img").src = face.made.url;
     $("face-make-status").textContent = "";
   } catch (err) {
-    if (!face.abort?.signal.aborted) $("face-make-status").textContent = err?.message || String(err);
+    if (!face.abort?.signal.aborted) {
+      $("face-make-status").textContent = err?.message || String(err);
+      if (err?.link) {
+        const a = Object.assign(document.createElement("a"), { href: err.link, target: "_blank", rel: "noopener noreferrer", textContent: "링크 열기" });
+        $("face-make-status").append(" ", a);
+      }
+    }
   } finally {
     face.abort = null;
     drawFace();
@@ -3100,17 +3106,19 @@ function fillImageSettings(provider) {
   $("set-image-models").innerHTML = p.models.map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)}</option>`).join("");
   $("set-image-model").placeholder = p.models[0].id;
 }
-let imageDraft = { gemini: { key: "", model: "" }, openai: { key: "", model: "" } };
+let imageDraft = { gemini: { key: "", model: "" }, openai: { key: "", model: "" }, shuut: { key: "", model: "" } };
 let imageShown = "gemini";
 function openImageSettings() {
   imageDraft = {
     gemini: { key: state.settings.imageKeyGemini || "", model: state.settings.imageModelGemini || "" },
     openai: { key: state.settings.imageKeyOpenAI || "", model: state.settings.imageModelOpenAI || "" },
+    shuut: { key: state.settings.imageKeyShuut || "", model: state.settings.imageModelShuut || "" },
   };
   imageShown = imagegen.providerOf(state.settings);
   fillImageSettings(imageShown);
   $("set-image-base-gemini").value = state.settings.imageBaseGemini || "";
   $("set-image-base-openai").value = state.settings.imageBaseOpenAI || "";
+  $("set-image-base-shuut").value = state.settings.imageBaseShuut || "";
   $("set-face-size").value = faceSize();
   $("set-auto-image").checked = state.settings.freeAutoImage === true;
   $("set-image-style").value = state.settings.imageStyle || "";
@@ -3129,8 +3137,11 @@ function takeImageSettings() {
     imageModelGemini: imageDraft.gemini.model,
     imageKeyOpenAI: imageDraft.openai.key,
     imageModelOpenAI: imageDraft.openai.model,
+    imageKeyShuut: imageDraft.shuut.key,
+    imageModelShuut: imageDraft.shuut.model,
     imageBaseGemini: $("set-image-base-gemini").value.trim(),
     imageBaseOpenAI: $("set-image-base-openai").value.trim(),
+    imageBaseShuut: $("set-image-base-shuut").value.trim(),
     freeFaceSize: Object.hasOwn(FACE_SIZES, $("set-face-size").value) ? $("set-face-size").value : "m",
     freeAutoImage: $("set-auto-image").checked,
     imageStyle: $("set-image-style").value.trim().slice(0, 200),
