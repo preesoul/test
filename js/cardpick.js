@@ -3,7 +3,7 @@
 // the feeling a picture's name says and the reply tells of, and where there is none to go by, by the one everyday
 // picture of whoever speaks. What is a place and not a person is told by its name, or by being wider than it is high.
 
-import { plainName } from "./charx.js?v=6f825652ff";
+import { plainName } from "./charx.js?v=34d24b99d5";
 
 // [feeling, how pictures of it are named, how a reply tells of it]. The more particular come first.
 const MOODS = [
@@ -60,11 +60,23 @@ const isPlace = (word) => PLACE.test(word) || PLACE_END.test(word);
 const WORN =
   /^(?:dress|suit|uniform|school ?uniform|casual|swim(?:suit|wear)?|bikini|pajamas?|coat|hoodie|shirt|sweater|apron|maid|armou?r|underwear|lingerie|panty|panties|nude|naked|clothed|outfit|clothes|img|image|picture|pic|asset|emotion|face|standing|portrait|profile|main|full|half|upper|body|cg|교복|사복|정장|제복|수영복|비키니|잠옷|코트|평상복|속옷|알몸|나체|누드|옷|의상|이미지|그림|표정|감정|얼굴|스탠딩|전신|상반신|프로필|메인)$/;
 /** Pictures of somebody undressed or in the act: for a scene that is like that, and there before the others. */
-const BARE =
-  /nud(?:e|ity)|naked|nsfw|sex|cum|orgasm|creampie|penis|cock|pussy|vagina|anal|anus|ass(?:hole)?$|breast|boob|nipple|tits|paizuri|fellatio|blowjob|handjob|cunnilingus|missionary|doggy|cowgirl|masturbat|ahegao|lingerie|underwear|pant(?:y|ies)|undress|clotheslift|grabbed|spread|lustful|aroused|알몸|나체|누드|섹스|야짤|삽입|사정|절정|자위|가슴|엉덩이|팬티|속옷|탈의|발정/i;
-/** A scene of the kind, in the words of a reply. */
-const BARE_SCENE =
-  /\b(?:nude|naked|undress\w*|topless|strip(?:s|ped|ping)?|orgasm\w*|moan\w*|nipples?|penis|cock|pussy|clit\w*|sex|thrust\w*|cum(?:s|ming)?|masturbat\w*|blowjob|lingerie|panties)\b|알몸|나체|벌거벗|발가벗|맨몸|속옷|팬티|브래지어|브라를|옷을 (?:벗|풀|끌어)|옷이 (?:벗|흘러)|(?:치마|바지|셔츠|단추)[를을]? ?(?:벗|풀|내리|걷)|젖꼭지|유두|젖가슴|신음|애무|삽입|섹스|정사|성기|음부|클리|허벅지 ?(?:안쪽|사이)|사정(?:했|하며|하고|한다)|절정에/i;
+const BARE_NAME =
+  /nudity|(?<![a-z])nude|naked|nsfw|orgasm|creampie|penis|pussy|vagina|breast|boob|nipple|paizuri|fellatio|blowjob|handjob|cunnilingus|missionary|doggy|cowgirl|masturbat|ahegao|lingerie|underwear|undress|clotheslift|lustful|알몸|나체|누드|섹스|야짤|삽입|사정|절정|자위|가슴(?! ?(?:아|앓|벅))|엉덩이|팬티|속옷|탈의|발정/i;
+/** The short ones, that stand inside other words as well (class, document, analysis): only as a word of the name. */
+const BARE_WORD = /^(?:nudes?|sex(?:y|ual)?|cum(?:ming|shot)?|cock|anal|anus|ass(?:hole)?|tits?|pant(?:y|ies)|grabbed|spread|aroused)$/;
+const BARE = {
+  test: (name) =>
+    BARE_NAME.test(name) || String(name).replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z]+/).some((w) => BARE_WORD.test(w)),
+};
+/** A scene of the kind, in the words of a reply: one plain word for it, or several that together leave little doubt. */
+const BARE_SURE =
+  /\b(?:nude|naked(?! eye)|undress\w*|topless|orgasm\w*|nipples?|penis|pussy|clit(?:oris)?|cumming|masturbat\w*|blowjob|lingerie|panties)\b|\b(?:have|having|had) sex\b|알몸|나체|벌거벗|발가벗|속옷|팬티|브래지어|브라를|(?<![가-힣])옷을 (?:모두 |전부 |다 |하나씩 )?(?:벗|끌어)|(?<![가-힣])옷이 (?:벗|흘러)|젖꼭지|유두|젖가슴|애무|섹스|(?<![가-힣])정사(?=[를는가 ])|(?<![가-힣])성기(?=[를가는은의에 ])|음부|클리토리스|(?:안에|안쪽에|속에|입에|정액을) ?사정/i;
+const BARE_HINTS = [
+  /\bmoan(?:s|ed|ing)?\b|신음/i, /허리를 (?:떨|흔들|움직|비틀)|\bhips\b/i, /\bthrust\w*\b|(?:안|속|깊숙이|깊이)(?:으로|에)? ?(?:밀고 들어|파고들|삽입)/i, /\bstrip(?:s|ped|ping)\b(?! of)|(?:치마|바지|셔츠|블라우스|단추|지퍼)[를을]? ?(?:벗|풀|내리)/i,
+  /\bcock\b|\bcum\b|\bsex\b/i, /\b(?:gasp|pant|writh)\w*\b|헐떡|숨결이 (?:뜨|거칠)|거친 숨/i, /\bbare (?:skin|chest|breasts?|thighs?)\b|맨살|맨몸|허벅지 ?(?:안쪽|사이)|가슴을 (?:움켜|주무|만지|핥)/i, /\bclimax\w*\b|절정|쾌감|쾌락/i, /\b(?:kiss\w*|lick\w*)\b|입을 맞추|키스|핥/i, /\b(?:bed|sheets)\b|침대|이불/i,
+];
+const HURT = /\b(?:sword|blade|wound\w*|blood\w*|pain|enem(?:y|ies)|bacon|wind)\b|칼|검을|상처|피가|피를|적의|고통|통증|부상|붕대/i;
+const BARE_SCENE = { test: (text) => BARE_SURE.test(text) || BARE_HINTS.filter((x) => x.test(text)).length >= (HURT.test(text) ? 4 : 3) };
 const PLAIN_FACE = /^(?:main|face|standing|portrait|profile|full|front|메인|얼굴|스탠딩|전신|프로필)$/;
 
 // Names are compared by how they sound, as a card writes 유즈키 and calls her pictures "yuzuki".

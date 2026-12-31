@@ -1,17 +1,17 @@
 // The page: sessions, the chat log, the dialogs.
 
-import { buildSystem, directorNote, sheetText, loreNow, pictureNote } from "./prompt.js?v=6f825652ff";
-import { makeClient, listModels, runTurn, askOnce, explain, DEFAULT_MODEL } from "./api.js?v=6f825652ff";
-import * as voice from "./voice.js?v=6f825652ff";
-import { castVoices } from "./cast.js?v=6f825652ff";
-import * as gemini from "./gemini.js?v=6f825652ff";
-import * as picture from "./picture.js?v=6f825652ff";
-import * as imagegen from "./imagegen.js?v=6f825652ff";
-import * as sync from "./sync.js?v=6f825652ff";
-import * as charx from "./charx.js?v=6f825652ff";
-import * as cardsync from "./cardsync.js?v=6f825652ff";
-import { gallery, unclear, kinds, wordOf } from "./cardpick.js?v=6f825652ff";
-import { dress, bare, tagged, markOf, marksIn, plainReply, pictureList, panelsOf, withoutPanels, playedCard, cleanAround, castOf, sameName, isStatusLabel } from "./cardview.js?v=6f825652ff";
+import { buildSystem, directorNote, sheetText, loreNow, pictureNote } from "./prompt.js?v=34d24b99d5";
+import { makeClient, listModels, runTurn, askOnce, explain, DEFAULT_MODEL } from "./api.js?v=34d24b99d5";
+import * as voice from "./voice.js?v=34d24b99d5";
+import { castVoices } from "./cast.js?v=34d24b99d5";
+import * as gemini from "./gemini.js?v=34d24b99d5";
+import * as picture from "./picture.js?v=34d24b99d5";
+import * as imagegen from "./imagegen.js?v=34d24b99d5";
+import * as sync from "./sync.js?v=34d24b99d5";
+import * as charx from "./charx.js?v=34d24b99d5";
+import * as cardsync from "./cardsync.js?v=34d24b99d5";
+import { gallery, unclear, kinds, wordOf } from "./cardpick.js?v=34d24b99d5";
+import { dress, bare, tagged, markOf, marksIn, plainReply, pictureList, panelsOf, withoutPanels, playedCard, cleanAround, castOf, sameName, isStatusLabel } from "./cardview.js?v=34d24b99d5";
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = "barp.settings";
@@ -1184,6 +1184,7 @@ function openNew() {
   $("new-scene-last").hidden = !state.settings.lastFree;
   $("new-user").value = state.settings.cardUser || "";
   $("new-card-note").textContent = CARD_NOTE;
+  $("new-card-whole").checked = false;
   pickCard(null);
   drawCardList();
   $("dlg-new").showModal();
@@ -1191,7 +1192,7 @@ function openNew() {
 
 // The card the new chat is to start from, and what was filled in from it.
 const CARD_NOTE = $("new-card-note").textContent;
-const newCard = { card: null, filled: "", busy: false };
+const newCard = { card: null, filled: "", names: "", busy: false };
 /** The card as it is played: with nothing left out where the user asked for that. */
 const playNew = (card) => playedCard(card, cardWho(card), $("new-card-whole").checked);
 /** A card as the setup of a chat here: without its orders to the model and what it says for RisuAI's own screen. */
@@ -1240,14 +1241,16 @@ function pickCard(card) {
   newCard.filled = $("new-scene").value = cardSetup(card);
   const played = playNew(card);
   drawCut($("new-card-cut"), playedCard(card, cardWho(card)).cut.list);
-  $("new-card-whole-row").hidden = $("new-card-cut").hidden;
+  const pure = playedCard(card, cardWho(card), true);
+  $("new-card-whole-row").hidden = $("new-card-cut").hidden && pure.setup === playedCard(card, cardWho(card)).setup;
   $("new-names").value = readNames(castOf(card, played, cardWho(card)).map((n) => n.replace(/[,，、]/g, " ")).join(",")).join(", ");
+  newCard.names = $("new-names").value;
   // The card's first line is there to be picked, and does not come up by itself.
   $("new-greet-row").hidden = !played.greetings.length;
   $("new-greet").innerHTML = `<option value="">쓰지 않음</option>` + played.greetings.map((g, i) => `<option value="${i}">${i ? `다른 첫 메시지 ${i}` : "카드의 첫 메시지로 시작"}</option>`).join("");
   $("new-greet").value = "";
   drawGreet();
-  $("new-card-more").hidden = $("new-user-row").hidden && $("new-greet-row").hidden && $("new-card-cut").hidden;
+  $("new-card-more").hidden = $("new-user-row").hidden && $("new-greet-row").hidden && $("new-card-whole-row").hidden;
   $("new-create").disabled = false;
 }
 const drawGreet = () => ($("new-first-row").hidden = !!newCard.card && $("new-greet").value !== "");
@@ -1473,6 +1476,12 @@ function openSetup() {
   $("setup-names").value = (s.names || []).join(", ");
   $("setup-scene").value = s.scenario || "";
   $("setup-card").hidden = !s.card;
+  $("setup-card-cut").hidden = true;
+  if (s.card) {
+    charx.getCard(s.card.id).then((card) => {
+      if (card && state.current === s) drawCut($("setup-card-cut"), playedCard(card, { char: s.card.name, user: s.card.user }).cut.list);
+    }, () => {});
+  }
   const sheet = cleanSheet(s.sheet);
   for (const key of SHEET_FIELDS) $(`setup-${key}`).value = sheet[key] || "";
   setupCards = new Map(Object.entries(sheet.cast || {}).map(([name, card]) => [name, { ...card }]));
@@ -1560,6 +1569,11 @@ $("new-card").onchange = async (e) => {
 };
 $("new-card-whole").onchange = () => {
   if (!newCard.card) return;
+  const edited = $("new-scene").value !== newCard.filled || $("new-names").value !== newCard.names;
+  if (edited && !confirm("직접 고친 상황이나 이름이 카드의 글로 다시 채워집니다. 계속할까요?")) {
+    $("new-card-whole").checked = !$("new-card-whole").checked;
+    return;
+  }
   // The greeting picked stays picked.
   const greet = $("new-greet").value;
   pickCard(newCard.card);
@@ -2805,11 +2819,21 @@ async function illustrate(s, end) {
     if (!cur) return;
     // The line that says who is in view, however the model dressed it: "WHO: x", "**WHO:** x", "- WHO：x".
     const WHO = /^[ \t>*-]*WHO\**[ \t]*[:：][ \t*]*([^\n]*)$/im;
-    const HELD = /^[ \t>*-]*HELD\**[ \t]*[:：][ \t*]*([^\n]*)$/gim;
+    // What was held back is the last thing in the answer: everything from the word on is that, and none of it is for the picture.
+    const at = wrote.search(/[[`*(]*\bHELD\b[`*\])]*\s*[:：]/);
     const line = WHO.exec(wrote);
-    const kept = [...wrote.matchAll(HELD)].map((m) => m[1].replace(/[*`]/g, "").trim()).filter((x) => x && !/^(?:none|없음|n\/a)\.?$/i.test(x)).join(" ");
-    if (kept) held = `그림 지시문을 쓰는 모델이 바꾼 것: ${kept}`;
-    const brief = wrote.replace(WHO, "").replace(HELD, "").trim().slice(0, 2000) || said.replace(/\s+/g, " ").trim().slice(0, 1200);
+    const kept = at < 0 ? "" : wrote.slice(at).replace(/^[^:：]*[:：]/, "").replace(/[*`\]]/g, "").replace(/\s+/g, " ").trim();
+    if (kept && !/^(?:none|nothing|없음|없습니다|n\/a)\.?$/i.test(kept)) held = `그림 지시문을 쓰는 모델이 바꾼 것: ${kept}`;
+    let brief = (at < 0 ? wrote : wrote.slice(0, at)).replace(WHO, "").trim().slice(0, 2000);
+    // An answer that is a refusal in prose is no picture.
+    if (!line && /^(?:(?:i['’]?m |i am )?(?:really |very )?sorry|unfortunately|i (?:can['’]?t|cannot|can not|won['’]?t|['’]?m (?:not able|unable))|i['’]m (?:not able|unable)|죄송|미안하지만|(?:이|해당) (?:장면|요청)[^.\n]{0,40}(?:없|어렵))/i.test(brief)) {
+      held = `그림 지시문을 쓰는 모델이 거절해서 답의 본문을 그대로 보냈습니다: ${brief.replace(/\s+/g, " ").slice(0, 200)}`;
+      brief = "";
+    }
+    if (!brief) {
+      held ||= "그림 지시문이 비어 있어 답의 본문을 그대로 보냈습니다.";
+      brief = said.replace(/\s+/g, " ").trim().slice(0, 1200);
+    }
     const cast = castNames(cur);
     const faced = (name) => cast.includes(name) && !!cur.faces && Object.hasOwn(cur.faces, name) && picture.isPictureId(cur.faces[name]);
     // The brief says who is in view, or that nobody is. With no word of it, whoever speaks in the reply.
