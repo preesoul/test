@@ -40,6 +40,7 @@ export const PROVIDERS = {
       { id: "openai/gpt-image-2.6", name: "GPT Image 2.6 Sunburst (약 6크레딧)" },
       { id: "midjourney/v9", name: "Midjourney V9 (10크레딧)" },
       { id: "midjourney/niji-8", name: "Niji 8 애니메이션풍 (20크레딧)" },
+      { id: "bytedance/seedream-5.5-uncensored", name: "Seedream 5.5 Uncensored 18+ (12크레딧, 구독 필요)" },
     ],
   },
 };
@@ -178,6 +179,7 @@ const pause = (ms, signal) =>
   });
 
 const SHUUT_SAYS = {
+  uncensored_plan: "이 18+ 모델은 shuut 구독(Plus 이상)이 있어야 쓸 수 있습니다. 링크에서 요금제를 볼 수 있습니다. 이번 요청으로 빠진 크레딧은 없습니다.",
   insufficient_balance: "shuut 크레딧이 모자랍니다. shuut에서 충전한 뒤 다시 해 주세요. 이번 요청으로 빠진 크레딧은 없습니다.",
   media_consent_required: "기준 사진을 보내려면 shuut 사이트에서 미디어 올리기 동의를 한 번 해야 합니다. 링크에서 동의한 뒤 다시 해 주세요.",
   max_cost_exceeded: `이 모델은 한 번에 ${SHUUT_CAP}크레딧이 넘어서 만들지 않았습니다. 빠진 크레딧은 없습니다.`,
@@ -189,7 +191,7 @@ const SHUUT_SAYS = {
 async function shuutProblem(response) {
   const body = await response.clone().json().catch(() => ({}));
   const code = said(body?.error?.code);
-  const link = said(body?.error?.consent_url);
+  const link = said(body?.error?.consent_url || body?.error?.pricing_url);
   const err = Object.hasOwn(SHUUT_SAYS, code) ? new ImageError(SHUUT_SAYS[code], { status: response.status, link }) : await problem(response, "shuut");
   err.code = code;
   return err;
