@@ -1,17 +1,17 @@
 // The page: sessions, the chat log, the dialogs.
 
-import { buildSystem, directorNote, sheetText, loreNow, pictureNote } from "./prompt.js?v=ae361e24d0";
-import { makeClient, listModels, runTurn, askOnce, explain, DEFAULT_MODEL } from "./api.js?v=ae361e24d0";
-import * as voice from "./voice.js?v=ae361e24d0";
-import { castVoices } from "./cast.js?v=ae361e24d0";
-import * as gemini from "./gemini.js?v=ae361e24d0";
-import * as picture from "./picture.js?v=ae361e24d0";
-import * as imagegen from "./imagegen.js?v=ae361e24d0";
-import * as sync from "./sync.js?v=ae361e24d0";
-import * as charx from "./charx.js?v=ae361e24d0";
-import * as cardsync from "./cardsync.js?v=ae361e24d0";
-import { gallery, unclear, kinds, wordOf } from "./cardpick.js?v=ae361e24d0";
-import { dress, bare, tagged, markOf, marksIn, plainReply, pictureList, panelsOf, withoutPanels, playedCard, cleanAround, castOf, sameName, isStatusLabel } from "./cardview.js?v=ae361e24d0";
+import { buildSystem, directorNote, sheetText, loreNow, pictureNote } from "./prompt.js?v=10a7bc3c2c";
+import { makeClient, listModels, runTurn, askOnce, explain, DEFAULT_MODEL } from "./api.js?v=10a7bc3c2c";
+import * as voice from "./voice.js?v=10a7bc3c2c";
+import { castVoices } from "./cast.js?v=10a7bc3c2c";
+import * as gemini from "./gemini.js?v=10a7bc3c2c";
+import * as picture from "./picture.js?v=10a7bc3c2c";
+import * as imagegen from "./imagegen.js?v=10a7bc3c2c";
+import * as sync from "./sync.js?v=10a7bc3c2c";
+import * as charx from "./charx.js?v=10a7bc3c2c";
+import * as cardsync from "./cardsync.js?v=10a7bc3c2c";
+import { gallery, unclear, kinds, wordOf, peopleOf } from "./cardpick.js?v=10a7bc3c2c";
+import { dress, findPicture, bare, tagged, markOf, marksIn, plainReply, pictureList, panelsOf, withoutPanels, playedCard, cleanAround, castOf, sameName, isStatusLabel } from "./cardview.js?v=10a7bc3c2c";
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = "barp.settings";
@@ -152,7 +152,7 @@ function seekCard(s) {
       if (state.current?.card?.id === id && !state.busy) renderChat();
     });
 }
-const CARD_FORM = 4;
+const CARD_FORM = 5;
 const panelsIn = (s) => s.card.panels || panelsOf(cardOf(s));
 /** A reply with its pictures set apart: {text, frags}. As it is, where the chat has no card. */
 const dressed = (s, texts, more = {}) => {
@@ -174,13 +174,20 @@ function measureCard(card) {
     .catch(() => false)
     .then((news) => news && state.current?.card?.id === card.id && !state.busy && renderChat());
 }
+/** Whether a chat's card is about many people while the chat lists none of them, only the card's own title. */
+function crowdOf(s) {
+  const card = cardOf(s);
+  if (!card?.pictures?.length || s.names?.length > 1) return false;
+  const P = peopleOf(card);
+  return P.list.length > 1 && !P.loose && P.match(castNames(s)[0]) < 0;
+}
 const castPictures = new WeakMap();
 /** Whose the pictures of a chat's card are (js/cardpick.js), for those listed and the `others` who speak. Null without the card or pictures. */
 function galleryOf(s, others = []) {
   const card = cardOf(s);
   if (!card?.pictures.length) return null;
   measureCard(card);
-  const listed = castNames(s);
+  const listed = crowdOf(s) ? [] : castNames(s);
   const names = [...listed, ...others];
   const seen = names.length > 1 ? seenWith(s, card) : null;
   const key = JSON.stringify([names, s.card.basics, s.card.name, seen?.words]);
@@ -226,8 +233,9 @@ const iconFor = (s, name) => (cardOf(s)?.icon && (castNames(s).length < 2 || sam
 /** One reply as it is shown: {text, frags}, with a picture of everybody who speaks. `last` is the picture of each before it. */
 function shownReply(s, texts, end, last) {
   const g = galleryOf(s);
-  const listed = castNames(s);
-  const solo = listed.length < 2;
+  const crowd = crowdOf(s);
+  const listed = crowd ? [] : castNames(s);
+  const solo = listed.length === 1;
   const choose = g && ((asked, text) => g.choose(solo ? listed[0] : "", { asked, text, last: last[solo ? listed[0] : ""] ?? -1, seed: end }));
   const { text, frags } = dressed(s, texts, { seed: end, choose });
   if (!g) return { text, frags };
@@ -235,6 +243,26 @@ function shownReply(s, texts, end, last) {
   const others = [...new Set(parts.map((p) => p.who.name))].filter((n) => !listed.includes(n));
   const more = others.length ? galleryOf(s, others) : g;
   const here = new Map();
+  if (more.crowd) {
+    // A picture of somebody who is not in the reply at all, put beside another's words: theirs is shown instead.
+    const card = cardOf(s);
+    const P = peopleOf(card);
+    const there = new Set([...parts.filter((p) => p.named || solo).map((p) => more.key(p.who.name)), ...more.told(bare(text))]);
+    for (const p of parts) {
+      if (!(p.named || solo) || P.match(p.who.name) < 0) continue;
+      for (const i of marksIn(p.text)) {
+        const f = frags[i];
+        const whose = f ? more.owner(f.n) : "";
+        if (!whose || there.has(whose)) continue;
+        const own = P.list[P.match(p.who.name)].name;
+        const now = P.nameOf(f.n);
+        const asked = own + now.slice(P.list[P.of(f.n)].name.length);
+        const hit = findPicture(card, asked, end);
+        const n = hit?.sure ? hit.n : more.choose(p.who.name, { asked, text: bare(p.text), seed: end });
+        if (n >= 0) frags[i] = { ...f, n, name: P.nameOf(n), exact: false };
+      }
+    }
+  }
   const show = (name, n) => {
     here.set(name, n);
     last[name] = n;
@@ -244,27 +272,28 @@ function shownReply(s, texts, end, last) {
       const n = frags[i]?.n;
       if (n === undefined || !more.person(n)) continue;
       const whose = more.owner(n) || g.owner(n);
-      show(whose || (solo ? listed[0] : p.who.name), n);
+      show(whose || (solo ? listed[0] : more.key(p.who.name)), n);
     }
   const paras = text.trim().split(/\n{2,}/).filter((p) => p.trim());
   const add = [];
-  const see = (name, words, at) => {
+  const see = (as, words, at) => {
+    const name = more.key(as);
     if (here.has(name)) return true;
-    const from = listed.includes(name) ? g : more;
+    const from = listed.includes(name) || crowd ? g : more;
     let n = from.choose(name, { text: words, last: last[name] ?? -1, seed: end });
-    if (n < 0) n = iconFor(s, name);
+    if (n < 0 && !crowd) n = iconFor(s, name);
     if (n < 0) return false;
     show(name, n);
-    add.push([at, frags.push({ n, name: n === charx.ICON ? "" : charx.plainName(cardOf(s).pictures[n]), asked: "", exact: true }) - 1]);
+    add.push([at, frags.push({ n, name: n === charx.ICON ? "" : peopleOf(cardOf(s)).nameOf(n), asked: "", exact: true }) - 1]);
     return true;
   };
   const told = !solo && !parts.some((p) => p.named || /\p{L}/u.test(voice.spoken(bare(p.text))));
   if (told) {
     // Nobody says a word: whoever the reply tells of.
     const all = bare(text);
-    const times = listed.map((name) => ({ name, n: Math.max(...callsOf(name).map((c) => all.split(c).length - 1)) })).filter((x) => x.n).sort((x, y) => y.n - x.n);
-    for (const { name } of times.length ? times : [...here.keys()].length ? [] : [{ name: listed.find((n) => last[n] >= 0) || listed[0] }]) if (see(name, all, 0)) break;
-  } else for (const p of parts) if (p.text || solo) see(p.who.name, bare(p.text), p.at);
+    const times = crowd ? g.told(all, true).map((name) => ({ name })) : listed.map((name) => ({ name, n: Math.max(...callsOf(name).map((c) => all.split(c).length - 1)) })).filter((x) => x.n).sort((x, y) => y.n - x.n);
+    for (const { name } of times.length ? times : [...here.keys()].length ? [] : crowd ? [] : [{ name: listed.find((n) => last[n] >= 0) || listed[0] }]) if (see(name, all, 0)) break;
+  } else for (const p of parts) if ((p.text || solo) && (p.named || !crowd)) see(p.who.name, bare(p.text), p.at);
   // Behind a picture of the place that stands there already, before the words.
   for (const [at, i] of add.sort((x, y) => y[0] - x[0])) {
     let k = Math.min(at, paras.length);
@@ -376,12 +405,17 @@ function tidyCard(s, card) {
   s.card.form = CARD_FORM;
   s.system = systemOf(s);
 }
-const systemOf = (s) => buildSystem(s.scenario, { names: s.names, ...s.opts, sheet: s.sheet, card: s.card ? { pictures: s.card.list, example: exampleOf(s) } : null });
+const systemOf = (s) => buildSystem(s.scenario, { names: s.names, ...s.opts, sheet: s.sheet, card: s.card ? { pictures: s.card.list, example: exampleOf(s), people: peopleFor(s) } : null });
+/** The people of a card with many, as the model is told them: "Ellen Joe (엘렌 조)". Null where the chat's card is not such a one. */
+const peopleFor = (s, card = cardOf(s)) => {
+  const list = card?.pictures?.length ? peopleOf(card).list : [];
+  return list.length > 1 ? { list: list.map((p) => `${p.name}${p.ko ? ` (${p.ko})` : ""}`), alone: crowdOf(s) } : null;
+};
 /** The name of a picture of a person, for the model to see how one is written. "" where the card is not here. */
 const exampleOf = (s) => {
   const g = galleryOf(s);
-  const n = g ? castNames(s).map(g.basic).find((x) => x >= 0) : undefined;
-  return n === undefined ? "" : charx.plainName(cardOf(s).pictures[n]);
+  const n = g ? (crowdOf(s) ? peopleOf(cardOf(s)).list.map((p) => p.name) : castNames(s)).map(g.basic).find((x) => x >= 0) : undefined;
+  return n === undefined ? "" : peopleOf(cardOf(s)).nameOf(n);
 };
 /** A card chat begun before this page put cards into its own form is put into it once, where it stands. */
 async function bringUp(s) {
@@ -391,12 +425,14 @@ async function bringUp(s) {
   // Its card is on another device: done there, or here once the card has come.
   if (!card) return;
   // One in the form before this one has its voices already.
-  const voiced = s.card.form === 2 || s.card.form === 3;
-  if (s.card.form === 3) {
+  const voiced = s.card.form >= 2;
+  if (s.card.form >= 3) {
     // In this page's form already: what it is told of pictures is all that is new.
     s.card.form = CARD_FORM;
+    if (s.card.list) s.card.list = pictureList(card);
     s.system = systemOf(s);
   } else {
+    if (s.card.list) s.card.list = pictureList(card);
     tidyCard(s, card);
     if (s.messages.length) s.revise = s.messages.length;
   }
@@ -544,6 +580,8 @@ function speakerOf(s, label) {
   const near = (s.names || []).filter((n) => sameName(n, label));
   if (near.length === 1) return { key: `name:${near[0]}`, name: near[0] };
   const other = label.normalize("NFC");
+  const card = cardOf(s);
+  if (card?.pictures?.length && peopleOf(card).list.some((p) => [p.name, p.ko].includes(other))) return { key: `name:${other}`, name: other };
   return other.length <= 14 && !isStatusLabel(other) && /^[\p{L}\p{N}][\p{L}\p{N} ·'-]*$/u.test(other) && other.split(/\s+/).length <= 3 && !/[가-힣](?:다|요|며|고|면)$/.test(other) ? { key: `name:${other}`, name: other } : null;
 }
 
@@ -556,7 +594,7 @@ function speakerOf(s, label) {
 function speakerParts(s, text) {
   let n = 0;
   const lead = { key: `name:${s.leadName}`, name: s.leadName || s.name };
-  const solo = !(s.names?.length > 1);
+  const solo = !(s.names?.length > 1) && !crowdOf(s);
   const parts = [];
   let waiting = [];
   for (const para of text.trim().split(/\n{2,}/)) {
@@ -829,8 +867,8 @@ async function send(text) {
   const g = s.card?.list ? galleryOf(s) : null;
   const drawn = g ? [...shownIn(s).values()].at(-1)?.frags.findLast((f) => f && g.person(f.n))?.name || "" : "";
   // Not asked for where the card has pictures of places alone.
-  const ask = s.card?.list && (!g || castNames(s).some((n) => g.basic(n) >= 0) || s.names?.length > 1);
-  const beside = [lore, ask ? pictureNote(drawn, s.names?.length > 1) : ""].filter(Boolean).join("\n\n");
+  const ask = s.card?.list && (!g || g.crowd || castNames(s).some((n) => g.basic(n) >= 0) || s.names?.length > 1);
+  const beside = [lore, ask ? pictureNote(drawn, s.names?.length > 1 || crowdOf(s)) : ""].filter(Boolean).join("\n\n");
   const sent = beside && typeof last?.content === "string" ? [...history.slice(0, -1), { ...last, content: `${last.content}\n\n${beside}` }] : history;
 
   try {
@@ -1931,7 +1969,7 @@ function readChat(raw) {
             greeted: raw.card.greeted === true,
             ...(basicsOf(raw.card.basics) ? { basics: basicsOf(raw.card.basics) } : {}),
             ...(Array.isArray(raw.card.panels) ? { panels: raw.card.panels.filter((p) => isText(p?.in) && isText(p?.flags) && p.in.length <= 5000).slice(0, 40).map((p) => ({ in: p.in, flags: p.flags.slice(0, 8) })) } : {}),
-            ...(raw.card.form === CARD_FORM || raw.card.form === 2 ? { form: raw.card.form } : {}),
+            ...([2, 3, 4, CARD_FORM].includes(raw.card.form) ? { form: raw.card.form } : {}),
           },
         }
       : {}),

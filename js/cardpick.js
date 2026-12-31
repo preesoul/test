@@ -3,7 +3,7 @@
 // the feeling a picture's name says and the reply tells of, and where there is none to go by, by the one everyday
 // picture of whoever speaks. What is a place and not a person is told by its name, or by being wider than it is high.
 
-import { plainName } from "./charx.js?v=ae361e24d0";
+import { plainName } from "./charx.js?v=10a7bc3c2c";
 
 // [feeling, how pictures of it are named, how a reply tells of it]. The more particular come first.
 const MOODS = [
@@ -130,6 +130,170 @@ function likeness(name, word) {
   return best;
 }
 
+// --- the people of a card with many ----------------------------------------------------
+
+/** What a picture's name begins with, before the first mark that parts it: "Ellen Joe" of "Ellen Joe_Clothed_smile". */
+const headOf = (name) => plainName(name).split(/[_.(|]/)[0].replace(/[\s\d-]+$/, "").trim();
+/** Seasons, occasions and jobs that clothes are called by, which stand where a person's name would in a card about one. */
+const OCCASION =
+  /^(?:spring|summer|autumn|fall|winter|kimono|yukata|hanbok|qipao|halloween|christmas|xmas|santa|valentine|newyear|new|year|party|date|work|home|training|battle|combat|sports?|gym|idol|nurse|bunny|police|witch|wedding|festival|holiday|vacation|date|sleep|pregnant|default|normal|after|before|봄|여름|가을|겨울|기모노|유카타|한복|치파오|할로윈|크리스마스|산타|발렌타인|새해|파티|데이트|운동복|체육복|작업복|근무복|드레스|메이드|바니걸?|간호사|경찰|마녀|웨딩|축제|휴가|평소|원피스)$/;
+/** A name as it sounds, written one way: 후부키 and Fubuki, 앤비 and 엔비 come out the same. Only what is the same then is the same name. */
+function sounds(word) {
+  const hangul = /[가-힣]/.test(word);
+  let x = latin(word).replace(/['’-]/g, "");
+  if (!hangul) {
+    x = x.replace(/tsu/g, "chu").replace(/fu/g, "hu").replace(/sh(?=i)/g, "s").replace(/sh(?=[aeou])/g, "sy").replace(/j(?=[aou])/g, "jy").replace(/ch(?=[ao])/g, "chy");
+    x = x.replace(/z/g, "j").replace(/th/g, "s").replace(/ph/g, "p").replace(/c(?=[eiy])/g, "s").replace(/ck|q|c(?!h)/g, "k").replace(/oo/g, "u").replace(/^kaesar$|^caesar$/, "sijo").replace(/([^aeiou])y$/, "$1i").replace(/([aeiou])h(?=[^aeiouy]|$)/g, "$1");
+  }
+  const flat = (y) => y.replace(/ae/g, hangul ? "e" : "ae").replace(/yeo|you/g, "yo").replace(/eo|ou/g, "o").replace(/uu/g, "u").replace(/oo/g, "o").replace(/([jc]h?)y/g, "$1").replace(/l/g, "r").replace(/([^aeiou])\1+/g, "$1");
+  // The vowel Hangul puts after a consonant that stands alone.
+  return [...new Set(hangul ? [flat(x.replace(/eu/g, "u")), flat(x.replace(/eu/g, "")), flat(x.replace(/eu$/, "").replace(/eu/g, "u"))] : [flat(x), flat(x.replace(/([aeiou][^aeiouwy]+)e$/, "$1"))])].filter(Boolean);
+}
+/** What may stand after a name in a Korean sentence. */
+const JOSA = /(?:이?(?:는|가|의|를|도|와|랑|야|라고|에게|한테|만)|은|이|을|과|에게서|한테서|에|로|으로|아|처럼|보다|까지|부터|께서?|마저|조차|네|씨|님|양|군)$/;
+const TITLE = /^(?:선배|후배|씨|님|양|군|선생님?|대장|단장|사장님?|점장님?|언니|누나|오빠|형|아가씨|miss|mr|mrs|ms|sir|san|chan|kun)\.?$/;
+const rosters = new WeakMap();
+/**
+ * The people a card's pictures are of, where their names begin with who it is and the card's text speaks of them:
+ * {list: [{name, head, ko, also}], of(n), match(label), told(text), nameOf(n), loose}. `list` is empty for a card about one person, or one whose pictures
+ * are named in another way. A person the card lists with the others and whose pictures alone carry no name has those.
+ */
+export function peopleOf(card) {
+  if (rosters.has(card)) return rosters.get(card);
+  const lots = new Map();
+  card.pictures.forEach((name, n) => {
+    const head = headOf(name);
+    const key = head.toLowerCase();
+    if (!lots.has(key)) lots.set(key, { head, all: [], moods: new Set() });
+    lots.get(key).all.push(n);
+    const rest = words(plainName(name).slice(head.length));
+    const mood = rest.map(moodOf).findLast(Boolean);
+    if (mood) lots.get(key).moods.add(mood);
+  });
+  const text = [card.description, card.personality, card.scenario, card.examples, card.system, card.depth, card.after, ...(card.greetings || []), ...(card.lore || []).flatMap((e) => [e.title, e.text])].filter(Boolean).join("\n").normalize("NFC");
+  const count = (word) => {
+    let n = 0;
+    for (let i = text.indexOf(word); i >= 0; i = text.indexOf(word, i + word.length)) if (!/[A-Za-z]/.test(text[i - 1] || "") && !/[A-Za-z]/.test(text[i + word.length] || "")) n++;
+    return n;
+  };
+  const list = [];
+  const at = new Map();
+  // A card named after one person has that name in all its pictures at times, and the clothes after it.
+  const title = words(`${card.name || ""} ${card.nickname || ""}`);
+  const maybe = [...lots.values()].filter(({ head, moods }) => {
+    const w = words(head);
+    const what = w.filter((x) => !title.some((t) => t === x));
+    return moods.size > 1 && what.length && !what.every((x) => WORN.test(x) || OCCASION.test(x) || isPlace(x) || moodOf(x)) && !BARE.test(head);
+  });
+  const bigOf = (head) => head.replace(/^[a-z]/, (x) => x.toUpperCase());
+  // Named in the card's own words. One written small has to stand there as a name does.
+  const sure = maybe.filter(({ head }) => (bigOf(head) === head ? count(head) : count(bigOf(head)) > 1 && count(bigOf(head)) >= count(head)));
+  // Where there are such people, the others whose pictures are named the same way are people too, spoken of or not.
+  for (const lot of sure.length > 1 ? maybe.filter((x) => sure.includes(x) || x.moods.size > 2) : []) {
+    lot.all.forEach((n) => at.set(n, list.length));
+    list.push({ name: bigOf(lot.head), head: lot.head, ko: "", also: [] });
+  }
+  const none = { list: [], of: () => -1, match: () => -1, told: () => [], nameOf: (n) => plainName(card.pictures[n]), loose: 0 };
+  // One that speaks of {{char}} over and over is about that one, unless it lists the others with their names in Korean.
+  const listedSo = list.filter((p) => new RegExp(`${p.name.replace(/[^\\w\\s가-힣]/g, "\\$&")} ?\\([가-힣]`).test(text)).length;
+  if (list.length < 2 || ((text.match(/\{\{\s*char\s*\}\}|<char>/gi) || []).length > 4 && listedSo < 2 && !list.some((p) => words(p.name).some((w) => title.includes(w))))) return rosters.set(card, none), none;
+
+  // "Ellen Joe (엘렌 조)", and in the same line somebody whose pictures have no name on them.
+  const known = new Map(list.map((p, i) => [p.name.toLowerCase(), i]));
+  const loose = [...lots.values()].filter(({ head, moods }) => moods.size > 1 && words(head).every((x) => WORN.test(x))).flatMap((x) => x.all);
+  const extra = new Map();
+  for (const line of text.split("\n")) {
+    const pairs = [...line.matchAll(/([A-Z][\w'’.-]*(?: [\w'’.-]+){0,4}) ?\(([가-힣][가-힣 ·]{0,20})\)/g)].map((m) => ({ name: m[1], ko: m[2].trim() }));
+    const mine = pairs.filter((x) => known.has(x.name.toLowerCase()));
+    for (const x of mine) list[known.get(x.name.toLowerCase())].ko ||= x.ko;
+    if (pairs.length > 2 && mine.length * 2 > pairs.length) for (const x of pairs) if (!known.has(x.name.toLowerCase())) extra.set(x.name, x.ko);
+  }
+  let bareOne = -1;
+  if (loose.length > 2 && extra.size === 1) {
+    const [[name, ko]] = extra;
+    bareOne = list.length;
+    loose.forEach((n) => at.set(n, bareOne));
+    list.push({ name, head: "", ko, also: [] });
+  }
+  for (const m of text.matchAll(/["'‘“]([^"'’”\n]{2,40})["'’”] is (?:\w+ )?(?:called|nicknamed|known as) ["'‘“]([^"'’”\n]{2,24})["'’”]/g)) {
+    const p = list.find((x) => x.name.toLowerCase() === m[1].toLowerCase());
+    if (p) p.also.push(m[2]);
+  }
+  // Each word of each name by its sound. One that two of them share says nobody's by itself.
+  const parts = (x) => x.normalize("NFC").toLowerCase().split(/[\s·.]+/).filter(Boolean);
+  const small = /^(?:de|la|le|van|von|der|the|of|al|드|폰|반)$/;
+  const by = new Map();
+  const put = (x, i) => sounds(x).forEach((k) => by.set(k, (by.get(k) || new Set()).add(i)));
+  const wholes = new Map();
+  list.forEach((p, i) => {
+    for (const name of [p.name, p.ko, ...p.also].filter(Boolean)) {
+      for (const k of sounds(parts(name).join(""))) wholes.set(k, (wholes.get(k) || new Set()).add(i));
+      parts(name).forEach((x) => small.test(x) || put(x, i));
+      // A Korean name without the family's.
+      if (!p.ko && /^[가-힣]{3}$/.test(name)) put(name.slice(1), i);
+    }
+  });
+  // An English name is written in Hangul in more ways than one (Lycaon: 리카온, 라이칸): a long one goes by its consonants.
+  const frames = new Map();
+  list.forEach((p, i) => parts(p.name).forEach((x) => {
+    if (/^[a-z]{6,}$/.test(x) && !/^(?:(?:[kstnhmyrgzdbpjfw]|sh|ch|ts|[kgnhbpmr]y)?[aeiou]n?)+$/.test(x) && bones(x).length > 2) frames.set(bones(x), (frames.get(bones(x)) || new Set()).add(i));
+  }));
+  const frame = (x) => {
+    const i = /^[가-힣]{2,}$/.test(x) ? only(frames.get(bones(x)) || new Set()) : -1;
+    // And begins as it does.
+    const start = (y) => bones(`${/^[^aeiouwy]*/.exec(latin(y))[0]}a`)[0] || "";
+    return i >= 0 && parts(list[i].name).some((y) => bones(y) === bones(x) && start(y) === start(x)) && Math.abs(latin(x).length - parts(list[i].name).find((y) => bones(y) === bones(x)).length) < 3 ? i : -1;
+  };
+  const whose = (map, x) => new Set(sounds(x).flatMap((k) => [...(map.get(k) || [])]));
+  const only = (set) => (set.size === 1 ? [...set][0] : -1);
+  const met = new Map();
+  /** Which of them a name in a reply is, or -1. Every word of it has to be one of theirs: "앨리스 화이트" is not Burnice White. */
+  const match = (label) => {
+    const key = parts(String(label || "")).join(" ");
+    if (!key) return -1;
+    if (!met.has(key)) {
+      const said = key.split(" ").filter((x, i) => !i || !TITLE.test(x));
+      let i = only(whose(wholes, said.join("")));
+      if (i < 0) i = only(said.map((x) => whose(by, x)).reduce((a, b) => new Set([...a].filter((x) => b.has(x)))));
+      if (i < 0 && said.length === 1) i = frame(said[0]);
+      met.set(key, i);
+    }
+    return met.get(key);
+  };
+  /** Those a text speaks of: [{i, n, sure}], the most often first. A name of one letter (벨, 벤) may be the common word, and is not `sure`. */
+  const told = (text) => {
+    const times = new Map();
+    for (const [word] of text.normalize("NFC").toLowerCase().matchAll(/[\p{L}\p{N}'’]+/gu)) {
+      const stem = word.replace(/['’]s$/, "");
+      const bare = stem.replace(JOSA, "");
+      const count = (i, sure) => times.set(i, { n: (times.get(i)?.n || 0) + 1, sure: times.get(i)?.sure || sure });
+      let i = -1;
+      for (const x of /[가-힣]/.test(stem) ? [stem, bare, bare.replace(JOSA, ""), stem.replace(/[은는이가을를의도와과야아]$/, "")] : [stem]) if (x && i < 0 && !small.test(x) && (i = only(whose(by, x))) >= 0) count(i, x.length > 1);
+      if (i < 0 && (i = frame(bare)) >= 0) count(i, false);
+    }
+    return [...times].map(([i, x]) => ({ i, ...x })).sort((a, b) => b.n - a.n);
+  };
+  const sep = /[_.]/.exec(plainName(card.pictures[loose[0]] || ""))?.[0] || "_";
+  const out = {
+    list,
+    of: (n) => at.get(n) ?? -1,
+    match,
+    told,
+    /** A picture's name as the model is told it: with whose it is, where the card has left that out. */
+    nameOf: (n) => (at.get(n) === bareOne && bareOne >= 0 ? `${list[bareOne].name}${sep}` : "") + plainName(card.pictures[n]),
+    loose: bareOne >= 0 ? 0 : loose.length,
+  };
+  rosters.set(card, out);
+  return out;
+}
+/** Whom a picture's name asks for: {i, rest} with the place among the card's people and the name without theirs. Null where it names none of them. */
+export function askedOf(card, name) {
+  const P = peopleOf(card);
+  const head = headOf(name);
+  const i = P.list.length ? P.match(head) : -1;
+  return i < 0 ? null : { i, rest: plainName(name).slice(plainName(name).indexOf(head) + head.length).replace(/^[\s_.-]+/, ""), head: P.list[i].head };
+}
+
 const shelves = new WeakMap();
 /** A card's pictures in families that differ by their number alone. Where the name says no feeling, each is by itself: 1.png can be her and 2.png her street. */
 function shelf(card) {
@@ -156,7 +320,7 @@ export const unclear = (card) => shelf(card).list.filter((f) => !f.mood).map((f)
 /** One picture for each name in a card, its number aside: what is offered to pick from. */
 export const kinds = (card) => shelf(card).list.map((f) => f.numbers[0]);
 /** The word of a picture's name that may say whose it is, or "". */
-export const wordOf = (card, n) => shelf(card).of.get(n)?.ids[0] || "";
+export const wordOf = (card, n) => (peopleOf(card).list.length ? "" : shelf(card).of.get(n)?.ids[0] || "");
 
 /**
  * A card's pictures sorted by whose they are, for a chat with `names` in it. `setup` is what the card says of them;
@@ -168,17 +332,25 @@ export function gallery(card, { names = [], setup = "", shapes = {}, seen = {}, 
   const { list: all } = shelf(card);
   const list = all.map((f) => ({ ...f, owner: "" }));
   const at = new Map(list.flatMap((f) => f.numbers.map((n) => [n, f])));
-  const several = names.length > 1;
+  // In a card with a roster of people each picture is of whom its name says, listed in the chat or not.
+  const P = peopleOf(card);
+  const crowd = P.list.length > 1;
+  const several = crowd || names.length > 1;
+  const listed = new Map();
+  if (crowd) for (const name of names) if (P.match(name) >= 0 && !listed.has(P.match(name))) listed.set(P.match(name), name);
+  const called = (i) => listed.get(i) || P.list[i].ko || P.list[i].name;
+  /** The name somebody's pictures are kept under. */
+  const key = (name) => (crowd && P.match(name) >= 0 ? called(P.match(name)) : name);
   const set = (name) => card.pictures.findIndex((p) => plainName(p) === plainName(basics[name] || "\n"));
 
   // Whose a word is. What the user has set is surest, then the name itself, then what stood with their lines, then the setup.
   const whose = new Map();
-  const ids = [...new Set(list.flatMap((f) => f.ids))];
+  const ids = [...new Set(list.filter((f) => !crowd || P.of(f.numbers[0]) < 0).flatMap((f) => f.ids))];
   for (const name of names) {
     const n = several ? set(name) : -1;
     if (n >= 0 && at.get(n).ids[0]) whose.set(at.get(n).ids[0], name);
   }
-  if (several) {
+  if (several && !crowd) {
     for (const word of ids) {
       if (whose.has(word)) continue;
       const by = names.map((name) => ({ name, v: likeness(name, word) })).sort((a, b) => b.v - a.v);
@@ -214,10 +386,16 @@ export function gallery(card, { names = [], setup = "", shapes = {}, seen = {}, 
     const lots = [...new Set(list.filter((f) => f.mood && f.ids.length && !f.ids.some((w) => whose.has(w))).map((f) => f.ids[0]))];
     if (left.length === 1 && lots.length === 1) whose.set(lots[0], left[0]);
   }
-  for (const f of list) f.owner = whose.get(f.ids.find((w) => whose.has(w))) || "";
+  // Somebody listed who is not on the roster still has the pictures that carry the very name.
+  if (crowd)
+    for (const word of ids) {
+      const by = names.filter((name) => P.match(name) < 0).map((name) => ({ name, v: likeness(name, word) })).sort((a, b) => b.v - a.v);
+      if (by[0]?.v >= 85 && by[0].v > (by[1]?.v || 0)) whose.set(word, by[0].name);
+    }
+  for (const f of list) f.owner = crowd && P.of(f.numbers[0]) >= 0 ? called(P.of(f.numbers[0])) : whose.get(f.ids.find((w) => whose.has(w))) || "";
   for (const name of names) {
     const n = set(name);
-    if (n >= 0) at.get(n).owner = name;
+    if (n >= 0) at.get(n).owner = key(name);
   }
 
   // What is nobody's: a place by its name, or a wide picture whose name says neither a feeling nor a person.
@@ -230,10 +408,11 @@ export function gallery(card, { names = [], setup = "", shapes = {}, seen = {}, 
   // The one a card is named after has the pictures that say no name. Without such a one, whoever comes first has them
   // where they are of one person.
   const lots = new Set(list.filter((f) => f.mood).map((f) => f.ids[0] || ""));
-  const chief = names.includes(main) ? main : !list.some((f) => f.owner) && lots.size < 2 ? names[0] : "";
+  const chief = crowd ? (P.loose && names.includes(main) && P.match(main) < 0 ? main : "") : names.includes(main) ? main : !list.some((f) => f.owner) && lots.size < 2 ? names[0] : "";
 
   /** Those of one person. A card about one has theirs alone, but for those of somebody else by name. */
-  const theirs = (name) => {
+  const theirs = (as) => {
+    const name = key(as);
     const mine = list.filter((f) => f.owner === name && !f.back);
     if (several && (name !== chief || mine.some((f) => f.ids.some((w) => whose.get(w) === name)))) return mine;
     if (!several && own.some((f) => !f.back)) return own.filter((f) => !f.back);
@@ -261,6 +440,11 @@ export function gallery(card, { names = [], setup = "", shapes = {}, seen = {}, 
     /** Whether a picture shows a person, and not a place or a thing. */
     person: (n) => at.has(n) && !at.get(n).back,
     owner: (n) => at.get(n)?.owner || "",
+    /** Whether the card has a roster of people, and the name one of them is kept under here. */
+    crowd,
+    key,
+    /** Those of the roster a text speaks of, the most spoken of first; `sure` leaves out names that may be a common word. */
+    told: (text, sure = false) => (crowd ? P.told(text).filter((x) => x.sure || !sure).map((x) => called(x.i)) : []),
     mine: (name) => theirs(name).flatMap((f) => f.numbers),
     /** The number of somebody's everyday picture, or -1. */
     basic: (name) => {
@@ -272,11 +456,12 @@ export function gallery(card, { names = [], setup = "", shapes = {}, seen = {}, 
      * that the card does not have, `text` the words it stands with, `last` the picture of them before.
      */
     choose(name, { asked = "", text = "", last = -1, seed = 0 } = {}) {
-      let who = name;
+      let who = key(name);
       const want = words(asked).filter((w) => !WORN.test(w) || /^(?:dress|suit|uniform|nude|casual|swimsuit|교복|사복|정장|수영복|잠옷)$/.test(w));
       if (several) {
-        const said = want.map((w) => whose.get(w)).find(Boolean) || names.find((o) => want.some((w) => likeness(o, w) >= 85));
-        who = said || name;
+        const person = crowd ? askedOf(card, asked) : null;
+        const said = crowd ? person && called(person.i) : want.map((w) => whose.get(w)).find(Boolean) || names.find((o) => want.some((w) => likeness(o, w) >= 85));
+        who = said || who;
         if (!who) return -1;
       }
       const from = theirs(who);

@@ -2,8 +2,9 @@
 // and shown in it, and everything else a card adds for RisuAI's screen (status windows, made-up web pages) is
 // taken out, so that a chat from a card reads, sounds and looks as any other chat here does, with pictures.
 
-import { plainName, setupOf } from "./charx.js?v=ae361e24d0";
-import { scrub, plainWords, cleanText, cleanLore, hiddenWords, everyWord, peopleIn, sameName, isStatusLabel } from "./cardclean.js?v=ae361e24d0";
+import { plainName, setupOf } from "./charx.js?v=10a7bc3c2c";
+import { peopleOf, askedOf } from "./cardpick.js?v=10a7bc3c2c";
+import { scrub, plainWords, cleanText, cleanLore, hiddenWords, everyWord, peopleIn, sameName, isStatusLabel } from "./cardclean.js?v=10a7bc3c2c";
 
 // --- finding a picture by the name a reply gives it ---------------------------------
 
@@ -72,10 +73,20 @@ export function findPicture(card, name, seed = 0) {
   const same = index.names.get(asked);
   if (same) return { n: same[seed % same.length], exact: true, sure: true };
   const key = `${name}\n${seed}`;
-  if (!index.found.has(key)) index.found.set(key, near(index, plainName(name).trim(), asked, seed));
+  if (!index.found.has(key)) {
+    const who = askedOf(card, name);
+    // Called by a part of the name, or one whose pictures carry none: looked for under the name the card has.
+    const own = who && who.rest ? near(index, `${who.head}${who.head ? /[_.]/.exec(name)?.[0] || "_" : ""}${who.rest}`, squash(who.head + who.rest), seed, true) : null;
+    const hit = own || near(index, plainName(name).trim(), asked, seed);
+    const P = peopleOf(card);
+    // Nobody stands in for somebody else.
+    index.found.set(key, hit && P.list.length && (who ? P.of(hit.n) !== who.i : !hit.sure) ? null : hit);
+  }
   return index.found.get(key);
 }
-function near(index, name, asked, seed) {
+function near(index, name, asked, seed, whole = false) {
+  const same = whole && index.names.get(asked);
+  if (same) return { n: same[seed % same.length], exact: true, sure: true };
   const m = NUMBERED.exec(name);
   const stem = m && m[1] ? m[1] : name;
   const number = m && m[1] ? Number(m[3]) : 0;
@@ -106,8 +117,81 @@ function near(index, name, asked, seed) {
   return null;
 }
 
+/**
+ * The list of a card with many people: "{Ellen Joe|Lighter}_Clothed_{smile|angry}", one line for those who have the same
+ * pictures, so that everybody is in it. Where even that is too long, each line gives up some, and nobody is left out.
+ */
+function groupedList(card, max) {
+  const P = peopleOf(card);
+  const sets = new Map();
+  const others = [];
+  card.pictures.forEach((raw, n) => {
+    const i = P.of(n);
+    const name = P.nameOf(n);
+    if (i < 0) return others.push(name);
+    const rest = name.slice((P.list[i].head || P.list[i].name).length);
+    const m = /^(.*?)([.\-_ ]?)(\d{1,5})$/.exec(rest);
+    const stem = m && m[1] ? m[1] : rest;
+    const cut = Math.max(stem.lastIndexOf("_"), stem.lastIndexOf("."), stem.lastIndexOf(")")) + 1;
+    const key = `${i}\n${stem.slice(0, cut)}`;
+    if (!sets.has(key)) sets.set(key, { who: [P.list[i].head || P.list[i].name], mid: stem.slice(0, cut), last: new Map() });
+    const last = sets.get(key).last;
+    const word = stem.slice(cut);
+    if (!last.has(word)) last.set(word, { sep: "", numbers: new Set() });
+    if (m && m[1]) (last.get(word).sep = m[2]), last.get(word).numbers.add(Number(m[3]));
+  });
+  const lines = [];
+  for (const s of sets.values()) {
+    const like = lines.find((l) => {
+      if (l.mid !== s.mid) return false;
+      const both = [...s.last.keys()].filter((w) => l.last.has(w)).length;
+      return both >= Math.max(l.last.size, s.last.size) * 0.85;
+    });
+    if (!like) lines.push(s);
+    else {
+      like.who.push(...s.who);
+      for (const [w, x] of s.last) {
+        const had = like.last.get(w);
+        if (!had) like.last.set(w, x);
+        else x.numbers.forEach((n) => had.numbers.add(n));
+      }
+    }
+  }
+  const one = ([word, { sep, numbers }]) => {
+    const n = [...numbers].sort((a, b) => a - b);
+    return n.length ? `${word}${sep}${n.length > 1 ? `{${n[0]}-${n.at(-1)}}` : n[0]}` : word;
+  };
+  const draw = (l, keep) => {
+    const all = [...l.last].map(one);
+    // Every so many-th, so that what is kept is of all kinds.
+    const some = keep >= 1 ? all : all.filter((_, i) => Math.floor((i + 1) * keep) > Math.floor(i * keep) || !i);
+    return `${l.who.length > 1 ? `{${l.who.join("|")}}` : l.who[0]}${l.mid}${some.length > 1 ? `{${some.join("|")}}` : some[0]}`;
+  };
+  let keep = 1;
+  let out = lines.map((l) => draw(l, keep));
+  const size = () => out.reduce((n, x) => n + x.length + 1, 0);
+  while (size() > max && keep > 0.02) {
+    keep *= 0.8;
+    out = lines.map((l) => draw(l, keep));
+  }
+  if (size() > max) {
+    // Too many lines whatever is in them: each person's first ones.
+    const had = new Map();
+    const turn = lines.map((l) => { const n = Math.min(...l.who.map((w) => had.get(w) || 0)); l.who.forEach((w) => had.set(w, (had.get(w) || 0) + 1)); return n; });
+    const order = out.map((x, i) => i).sort((a, b) => turn[a] - turn[b] || a - b);
+    let room = max;
+    const stay = new Set(order.filter((i) => (room -= out[i].length + 1) >= 0));
+    out = out.filter((x, i) => stay.has(i));
+  }
+  let left = max - size();
+  for (const name of others) if ((left -= name.length + 1) > 0) out.push(name);
+  return out.join("\n");
+}
+
 /** The names of a card's pictures as the model is told them, families in one line each: "A.Smile.{1-10}". */
 export function pictureList(card, max = 24000) {
+  const grouped = peopleOf(card).list.length ? groupedList(card, max) : "";
+  if (grouped) return grouped;
   const lines = [];
   let size = 0;
   for (const f of indexOf(card).families) {
@@ -278,7 +362,11 @@ export function playedCard(card, who, whole = false) {
  */
 export function castOf(card, played, who) {
   const people = peopleIn([{ text: played.setup }, ...played.lore.filter((e) => e && !e.off)], who.user);
-  if (people.length < 2) return [who.char];
+  if (people.length < 2) {
+    // Nobody has a profile of their own, but the pictures are of several whom the text names.
+    const { list, match, loose } = peopleOf(card);
+    return list.length > 1 && list.length <= 12 && !loose && match(who.char) < 0 ? list.map((p) => p.ko || p.name) : [who.char];
+  }
   const own = people.find((n) => sameName(n, who.char));
   if (own) return [own, ...people.filter((n) => n !== own)];
   // Named in its own text over and over: somebody the card describes without a profile, not the title of a world.
@@ -449,7 +537,7 @@ export function dress(card, text, { panels = [], live = false, seed = 0, choose 
       const n = choose(asked, words);
       if (n >= 0) hit = { n, exact: false };
     }
-    return mark(hit ? { n: hit.n, name: plainName(card.pictures[hit.n]), asked, exact: hit.exact } : null);
+    return mark(hit ? { n: hit.n, name: peopleOf(card).nameOf(hit.n), asked, exact: hit.exact } : null);
   });
   return { text: settle(t), frags };
 }
